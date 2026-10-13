@@ -58,9 +58,9 @@ function assertLoginUrl(value: string, origins: ReadonlySet<string>): URL {
   return url
 }
 
-function readStorageExpression(keys: readonly string[]): string {
+function readStorageExpression(keys: readonly string[], origin: string): string {
   const encoded = JSON.stringify(keys)
-  return `JSON.stringify(Object.fromEntries(${encoded}.map((key) => [key, localStorage.getItem(key) || ''])))`
+  return `location.origin === ${JSON.stringify(origin)} ? JSON.stringify(Object.fromEntries(${encoded}.map((key) => [key, localStorage.getItem(key) || '']))) : '{}'`
 }
 
 function parseStorage(value: unknown, keys: readonly string[]): Readonly<Record<string, string>> {
@@ -78,6 +78,22 @@ function parseStorage(value: unknown, keys: readonly string[]): Readonly<Record<
 
 function hasAuthValue(storage: Readonly<Record<string, string>>): boolean {
   return Object.values(storage).some(value => value.length > 0)
+}
+
+/** Settle on window close even if Electron is still awaiting navigation or script execution. */
+function awaitBrowserOperation<T>(task: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const aborted = (): void => { reject(signal.reason) }
+    signal.addEventListener('abort', aborted, { once: true })
+    task.then(value => {
+      signal.removeEventListener('abort', aborted)
+      if (!signal.aborted) resolve(value)
+    }, cause => {
+      signal.removeEventListener('abort', aborted)
+      reject(signal.aborted ? signal.reason : cause)
+    })
+    if (signal.aborted) aborted()
+  })
 }
 
 /** Owns one short-lived login window at a time. */
@@ -135,8 +151,20 @@ export class DesktopEmbeddedBrowserService implements DesktopEmbeddedBrowser {
       },
     })
     this.window = window
-    const chromeLikeUserAgent = window.webContents.getUserAgent().replace(/\sElectron\/\S+/u, '')
-    window.webContents.setUserAgent(chromeLikeUserAgent)
+    // Electron destroys the BrowserWindow getter before its closed event. Capture
+    // both objects once, and never access window.webContents during teardown.
+    const webContents = window.webContents
+    const browserSession = webContents.session
+    const controller = new AbortController()
+    const closed = (): void => controller.abort(new Error(this.disposed
+      ? 'desktop embedded browser was disposed'
+      : 'desktop embedded login was cancelled'))
+    window.once('closed', closed)
+    const timeout = setTimeout(() => {
+      controller.abort(new Error('desktop embedded login timed out'))
+    }, options.timeoutMs ?? DEFAULT_TIMEOUT_MS)
+    const chromeLikeUserAgent = webContents.getUserAgent().replace(/\sElectron\/\S+/u, '')
+    webContents.setUserAgent(chromeLikeUserAgent)
     window.removeMenu()
     const isAllowed = (value: string): boolean => {
       try {
@@ -158,47 +186,70 @@ export class DesktopEmbeddedBrowserService implements DesktopEmbeddedBrowser {
         // Reject malformed or unsupported navigation.
       }
     }
-    window.webContents.on('will-navigate', navigate)
-    window.webContents.on('will-redirect', navigate)
-    window.webContents.setWindowOpenHandler(({ url }) => ({ action: isAllowed(url) ? 'allow' : 'deny' }))
+    webContents.on('will-navigate', navigate)
+    webContents.on('will-redirect', navigate)
+    webContents.setWindowOpenHandler(({ url }) => ({ action: isAllowed(url) ? 'allow' : 'deny' }))
     const cleanup = (): void => {
-      window.webContents.off('will-navigate', navigate)
-      window.webContents.off('will-redirect', navigate)
+      clearTimeout(timeout)
+      window.off('closed', closed)
+      if (!webContents.isDestroyed()) {
+        webContents.off('will-navigate', navigate)
+        webContents.off('will-redirect', navigate)
+      }
       if (this.window === window) this.window = undefined
       if (!window.isDestroyed()) window.destroy()
     }
+    const assertOpen = (): void => {
+      if (this.disposed || window.isDestroyed() || webContents.isDestroyed()) closed()
+      controller.signal.throwIfAborted()
+    }
     try {
-      await window.webContents.session.clearStorageData({ origin: loginUrl.origin, storages: ['localstorage', 'cookies'] })
-      await window.loadURL(loginUrl.href)
-      const deadline = Date.now() + (options.timeoutMs ?? DEFAULT_TIMEOUT_MS)
+      await awaitBrowserOperation(browserSession.clearStorageData({
+        origin: loginUrl.origin, storages: ['localstorage', 'cookies'],
+      }), controller.signal)
+      assertOpen()
+      await awaitBrowserOperation(window.loadURL(loginUrl.href), controller.signal)
       let finalUrl = loginUrl.href
-      while (!this.disposed && !window.isDestroyed() && Date.now() < deadline) {
-        finalUrl = window.webContents.getURL() || finalUrl
+      while (true) {
+        assertOpen()
+        finalUrl = webContents.getURL() || finalUrl
         try {
-          const raw = await window.webContents.executeJavaScript(
-            readStorageExpression(options.storageKeys),
-            true,
-          )
-          const storage = parseStorage(raw, options.storageKeys)
-          if (hasAuthValue(storage)) {
-            const cookies = await window.webContents.session.cookies.get({
-              url: new URL('/api/v1/auth/me', loginUrl.origin).href,
-            })
-            return Object.freeze({
-              storage,
-              userAgent: chromeLikeUserAgent,
-              finalUrl,
-              cookieHeader: cookies.map(cookie => `${cookie.name}=${cookie.value}`).join('; '),
-            })
+          // OAuth pages are navigable, but only the gateway origin may supply credentials.
+          if (new URL(finalUrl).origin === loginUrl.origin) {
+            const raw = await awaitBrowserOperation(webContents.executeJavaScript(
+              readStorageExpression(options.storageKeys, loginUrl.origin), true,
+            ), controller.signal)
+            assertOpen()
+            const storage = parseStorage(raw, options.storageKeys)
+            if (hasAuthValue(storage)) {
+              const cookies = await awaitBrowserOperation(browserSession.cookies.get({
+                url: new URL('/api/v1/auth/me', loginUrl.origin).href,
+              }), controller.signal)
+              assertOpen()
+              return Object.freeze({
+                storage,
+                userAgent: chromeLikeUserAgent,
+                finalUrl,
+                cookieHeader: cookies.map(cookie => `${cookie.name}=${cookie.value}`).join('; '),
+              })
+            }
           }
         } catch {
-          // The page may be between redirects or still loading.
+          // Navigation may temporarily invalidate script execution; close/timeout is terminal.
+          controller.signal.throwIfAborted()
         }
-        await new Promise(resolve => setTimeout(resolve, STORAGE_POLL_MS))
+        let pollTimer: ReturnType<typeof setTimeout> | undefined
+        try {
+          await awaitBrowserOperation(new Promise<void>(resolve => {
+            pollTimer = setTimeout(resolve, STORAGE_POLL_MS)
+          }), controller.signal)
+        } finally {
+          clearTimeout(pollTimer)
+        }
       }
-      if (this.disposed) throw new Error('desktop embedded browser was disposed')
-      if (window.isDestroyed()) throw new Error('desktop embedded login was cancelled')
-      throw new Error('desktop embedded login timed out')
+    } catch (cause) {
+      if (controller.signal.aborted) throw controller.signal.reason
+      throw cause
     } finally {
       cleanup()
     }
