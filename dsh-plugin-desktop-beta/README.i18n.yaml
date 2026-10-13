@@ -1,5 +1,5 @@
 # Bilingual-pair consistency record: the git blob hash of each side as of the last
 # confirmed-consistent state. Both languages carry equal authority; after editing
 # either side, bring the other along and record both new Git blob hashes below.
-README.md: 72d0c772c22eb229732d8c8b39e9f439e8f9e254
-README.zh.md: f9ec444ea6ea17f1c21d6b083c624be7b7cdb69c
+README.md: 94b3461a59ecb3f30e79818b2fddaa6e59995626
+README.zh.md: be99366d97ad10bb8662ac4122c90a678d993874

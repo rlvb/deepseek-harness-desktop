@@ -1,4 +1,5 @@
 /** Narrow Host capabilities consumed by the existing plugin markets. */
+import { installHostLogging } from './host/logging.ts'
 import { spawn } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -9,11 +10,13 @@ import { installNotifications } from './notifications.ts'
 import { HostPermissions } from './host-permissions.ts'
 import { NEXT_PACKAGE, profileName } from './profiles.ts'
 import { PNPM_IGNORE_MINIMUM_RELEASE_AGE } from './pnpm-policy.ts'
+import { unpackedPath } from './asar-archive-policy.ts'
 
 export const name = 'desktop-next-capabilities'
 export const inject = ['profileContext']
 
 export function apply(ctx: Context): void {
+  installHostLogging(ctx)
   if (process.send) {
     const permissions = new HostPermissions(process)
     ctx.provide('desktopPermissions', permissions)
@@ -124,7 +127,13 @@ export function createPackageRunner(invocation: ProfilePnpmInvocation, directory
   }
 }
 
+/**
+ * Entry of the pnpm this installation carries. Electron runs it as a separate Node-mode process
+ * with its own workers, so a packaged Next uses the copy unpacked beside app.asar.
+ * @param anchor - Manifest the installation resolves packages from.
+ * @returns Absolute physical path of `pnpm.mjs`.
+ */
 export function bundledPnpmEntry(anchor: string): string {
   const require = createRequire(anchor)
-  return join(dirname(require.resolve('pnpm')), 'bin', 'pnpm.mjs')
+  return unpackedPath(join(dirname(require.resolve('pnpm')), 'bin', 'pnpm.mjs'))
 }

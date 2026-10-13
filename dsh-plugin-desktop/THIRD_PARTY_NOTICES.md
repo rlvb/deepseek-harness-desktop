@@ -5,7 +5,7 @@ the package names, versions, and licenses for transparency.
 | Package | Version | License |
 | --- | --- | --- |
 | @agentclientprotocol/sdk | 1.4.0 | Apache-2.0 |
-| @agents-anywhere/dsh-bridge-next | 2.0.3-desktop.c7df5b31f3fe2.r7190cf39 | MIT |
+| @agents-anywhere/dsh-bridge-next | 2.0.3-desktop.c7fe1fce32650.r49b34c10 | MIT |
 | @anthropic-ai/sdk | 0.124.0 | MIT |
 | @aws-sdk/client-bedrock-runtime | 3.1127.0 | Apache-2.0 |
 | @aws-sdk/core | 3.978.1 | Apache-2.0 |
@@ -326,8 +326,8 @@ the package names, versions, and licenses for transparency.
 | @eslint-community/regexpp | 4.12.2 | MIT |
 | @google/genai | 2.21.0 | Apache-2.0 |
 | @img/colour | 1.1.0 | MIT |
-| @img/sharp-win32-arm64 | 0.35.3 | Apache-2.0 AND LGPL-3.0-or-later |
-| @img/sharp-win32-x64 | 0.35.3 | Apache-2.0 AND LGPL-3.0-or-later |
+| @img/sharp-win32-arm64 | 0.35.5 | Apache-2.0 AND LGPL-3.0-or-later |
+| @img/sharp-win32-x64 | 0.35.5 | Apache-2.0 AND LGPL-3.0-or-later |
 | @joplin/turndown-plugin-gfm | 1.0.67 | MIT |
 | @js-temporal/polyfill | 0.5.1 | ISC |
 | @keyv/serialize | 1.1.1 | MIT |
@@ -450,7 +450,7 @@ the package names, versions, and licenses for transparency.
 | dsh-community-market | 0.1.0-dev.0 | MIT |
 | dsh-search-plugin | 0.1.0 | MIT |
 | dsh-sub2api | 0.1.0 | MIT |
-| dshmarket | 1.66.11 | MIT |
+| dshmarket | 1.66.14 | MIT |
 | dunder-proto | 1.0.1 | MIT |
 | ecdsa-sig-formatter | 1.0.11 | Apache-2.0 |
 | emoji-regex | 8.0.0 | MIT |
@@ -585,7 +585,7 @@ the package names, versions, and licenses for transparency.
 | selfsigned | 5.5.0 | MIT |
 | semver | 7.8.5 | ISC |
 | set-blocking | 2.0.0 | ISC |
-| sharp | 0.35.3 | Apache-2.0 |
+| sharp | 0.35.5 | Apache-2.0 |
 | shebang-command | 2.0.0 | MIT |
 | shebang-regex | 3.0.0 | MIT |
 | sherpa-onnx-node | 1.13.8 | Apache-2.0 |
