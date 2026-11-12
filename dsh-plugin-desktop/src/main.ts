@@ -9,6 +9,7 @@
 
 import { formatUnexpectedHostExit, startIsolatedDesktopHost } from './host-process.ts'
 import { ENTERPRISE_IDENTITY } from './enterprise-identity.ts'
+import { importEnterpriseWorkspaces, planEnterpriseWorkspaceImport } from './enterprise-workspace-import.ts'
 import { withDesktopDshHome } from './launch-environment.ts'
 import * as desktopOffice from './desktop-office.ts'
 import { desktopPrimaryRuntime, resolveDesktopOfficeConfig } from './desktop-office.ts'
@@ -799,6 +800,29 @@ async function start(): Promise<void> {
         fallbackSource,
       )
       homeDir = dataDirectoryLocation.homeDir
+      if (app.isPackaged && process.platform === 'win32') {
+        try {
+          const userHome = app.getPath('home')
+          const migration = planEnterpriseWorkspaceImport(userHome, homeDir)
+          if (migration !== undefined) {
+            const zh = desktopLocaleFromLanguageTag(app.getLocale()) === 'zh'
+            const result = await showDesktopDialog({
+              type: 'question',
+              title: zh ? '导入旧版 DSH 项目' : 'Import projects from DSH',
+              message: zh ? `发现 ${migration.count} 个可导入的旧版工作区` : `Found ${migration.count} workspaces to import`,
+              detail: zh
+                ? '将旧版工作区的目录和名称添加到企业版。原项目文件、旧版会话和 API Key 保留在原处。'
+                : 'Add the old workspace folders and names to this edition. Project files, old conversations, and API keys stay where they are.',
+              buttons: zh ? ['导入项目', '下次再说'] : ['Import projects', 'Later'],
+              defaultId: 1,
+              cancelId: 1,
+            })
+            if (result.response === 0) await importEnterpriseWorkspaces(userHome, homeDir)
+          }
+        } catch (cause) {
+          electronLogger.error(`${BIN_NAME}: project import could not be completed: ${cause instanceof Error ? cause.message : String(cause)}`)
+        }
+      }
     }
     process.env.DSH_HOME = homeDir
     process.env[ENTERPRISE_IDENTITY.homeEnvironment] = homeDir

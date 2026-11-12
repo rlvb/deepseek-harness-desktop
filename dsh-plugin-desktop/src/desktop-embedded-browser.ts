@@ -1,6 +1,7 @@
 /** Desktop-owned authenticated browser window for trusted Host integrations. */
 
 import { BrowserWindow, shell } from 'electron'
+import { createWindowsDingTalkConfirmationHandoff } from './windows-dingtalk-confirmation.ts'
 
 export interface DesktopEmbeddedBrowserLoginOptions {
   readonly url: string
@@ -216,7 +217,22 @@ export class DesktopEmbeddedBrowserService implements DesktopEmbeddedBrowser {
       })
     }
     trackPopups(window, webContents)
+    let handoff: ReturnType<typeof createWindowsDingTalkConfirmationHandoff> | undefined
+    const confirmationWatch = process.platform === 'win32' ? setInterval(() => {
+      try {
+        const loginWindows = [window, ...popups]
+        const dingTalk = loginWindows.some(candidate => !candidate.isDestroyed()
+          && candidate.webContents.getURL().startsWith('https://login.dingtalk.com/'))
+        if (!dingTalk) return
+        handoff ??= createWindowsDingTalkConfirmationHandoff()
+        handoff(parent === undefined ? loginWindows : [parent, ...loginWindows])
+      } catch {
+        // Native window support is optional; browser login and cancellation continue.
+        clearInterval(confirmationWatch)
+      }
+    }, 300) : undefined
     const cleanup = (): void => {
+      clearInterval(confirmationWatch)
       clearTimeout(timeout)
       window.off('closed', closed)
       if (!webContents.isDestroyed()) {
