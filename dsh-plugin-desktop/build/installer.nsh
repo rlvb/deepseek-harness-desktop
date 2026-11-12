@@ -107,10 +107,19 @@ Var pid
   !endif
 !macroend
 
-; When launched visibly by an in-app update (--updated --force-run), relaunch
-; the updated application and close the installer as soon as extraction finishes
-; without stopping on the Finish wizard page.
 !macro customInstall
+  ; Electron's Windows sandbox must be able to read the installed executable
+  ; and resources, including when the parent has AppContainer-specific ACEs.
+  ; Grant read/execute on this installation only, inherited by its contents.
+  nsExec::ExecToLog '"$SYSDIR\icacls.exe" "$INSTDIR" /grant "*S-1-15-2-1:(OI)(CI)(RX)"'
+  Pop $R0
+  ${if} $R0 != "0"
+    MessageBox MB_OK|MB_ICONSTOP "8HCDSH could not set the Windows sandbox permissions for $INSTDIR (icacls: $R0)." /SD IDOK
+    SetErrorLevel 2
+    Quit
+  ${endIf}
+
+  ; Relaunch a visible in-app update without stopping on the Finish page.
   ${if} ${isUpdated}
   ${andIf} ${isForceRun}
   ${andIfNot} ${Silent}

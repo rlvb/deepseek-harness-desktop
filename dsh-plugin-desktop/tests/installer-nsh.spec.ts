@@ -49,6 +49,16 @@ describe('Windows NSIS running-app handoff', () => {
     expect(script).toContain('${StdUtils.ExecShellAsUser} $0 "$launchLink" "open" "--updated"')
     expect(script).toContain('!insertmacro quitSuccess')
   })
+
+  it('grants Windows sandbox read/execute access before allowing the app to relaunch', () => {
+    const script = readFileSync(join(process.cwd(), 'build', 'installer.nsh'), 'utf8')
+    const install = script.slice(script.indexOf('!macro customInstall\n'))
+    const grant = install.indexOf('"$SYSDIR\\icacls.exe" "$INSTDIR" /grant "*S-1-15-2-1:(OI)(CI)(RX)"')
+    const failure = install.indexOf('SetErrorLevel 2')
+    expect(grant).toBeGreaterThan(0)
+    expect(failure).toBeGreaterThan(grant)
+    expect(install.indexOf('ExecShellAsUser')).toBeGreaterThan(failure)
+  })
 })
 
 describe('Windows assisted installer messages', () => {
