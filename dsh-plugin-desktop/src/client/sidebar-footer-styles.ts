@@ -55,6 +55,37 @@ body [data-slot="sidebar.footer.action"] > * {
   flex: none;
   min-width: 0;
 }
+body .dshTokenFactoryLauncher { display: grid; gap: 4px; width: 100%; }
+body .dshTokenFactoryLauncher > button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 36px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+}
+body .dshTokenFactoryLauncher > button:hover { background: rgba(128, 128, 128, 0.1); }
+body .dshTokenFactoryLauncher > button > span:last-child { overflow: hidden; text-overflow: ellipsis; }
+body .dshTokenFactoryLauncher[data-wide='false'] > button { width: 36px; padding: 0; justify-content: center; margin: auto; }
+body .dshTokenFactoryMark { width: 18px; height: 18px; flex: none; border: 1px solid currentColor; border-radius: 50%; text-align: center; line-height: 16px; }
+body .dshTokenFactoryDialog {
+  width: min(760px, calc(100vw - 32px));
+  max-height: calc(100vh - 64px);
+  overflow: auto;
+  padding: 14px;
+  border: 1px solid var(--dsh-color-border, #d9dce3);
+  border-radius: 12px;
+  background: var(--dsh-color-surface, var(--background, #fff));
+  color: var(--foreground, inherit);
+}
+body .dshTokenFactoryDialog::backdrop { background: rgba(0, 0, 0, 0.35); }
 body .dshDesktopUpdateLauncher {
   display: flex;
   align-items: center;

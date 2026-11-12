@@ -31,11 +31,14 @@ import {
 
 const temporaryDirectories: string[] = []
 
-it('resumes the account choice after completion, independently for each Profile', async () => {
+it('skips the account choice and still clears pending markers from older builds', async () => {
   const root = temporaryDirectory('dsh-account-setup-')
   const first = join(root, 'first'), second = join(root, 'second')
   expect(desktopSetupAccountPending(root, first)).toBe(false)
   await recordSetup(root, first, 'completed')
+  expect(desktopSetupAccountPending(root, first)).toBe(false)
+  const oldMarker = `${desktopSetupWizardStatePath(root, first)}.account`
+  writeFileSync(oldMarker, 'pending\n', { mode: 0o600 })
   expect(desktopSetupAccountPending(root, first)).toBe(true)
   expect(desktopSetupAccountPending(root, second)).toBe(false)
   await recordSetup(root, second, 'skipped')
@@ -43,7 +46,7 @@ it('resumes the account choice after completion, independently for each Profile'
   dismissDesktopSetupAccount(root, first)
   expect(desktopSetupAccountPending(root, first)).toBe(false)
   expect(readDesktopSetupWizardState(root, first)?.outcome).toBe('completed')
-  await recordSetup(root, first, 'completed')
+  writeFileSync(oldMarker, 'pending\n', { mode: 0o600 })
   await clearDesktopSetupWizardState(root, first)
   expect(desktopSetupAccountPending(root, first)).toBe(false)
 })
@@ -149,7 +152,7 @@ describe('Desktop Setup Wizard state', () => {
       ...CURRENT_VERSIONS,
       recordedAt: RECORDED_AT,
     })
-    expect(readdirSync(directory)).toEqual(['state.json', 'state.json.account'])
+    expect(readdirSync(directory)).toEqual(['state.json'])
     if (process.platform !== 'win32') {
       expect(statSync(join(userData, 'profile-setup')).mode & 0o777).toBe(0o700)
       expect(statSync(directory).mode & 0o777).toBe(0o700)

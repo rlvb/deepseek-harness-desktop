@@ -107,6 +107,13 @@ Var pid
   !endif
 !macroend
 
+LangString legacyImportPrompt 2052 "检测到旧版 DSH 数据。是否将配置、凭据和会话复制到 8HCDSH 专版？旧版数据会保留。请先关闭旧版 DSH。"
+LangString legacyImportPrompt 1033 "Copy your old DSH settings, credentials and sessions to 8HCDSH? The original data will be kept. Close the old DSH app first."
+LangString legacyImportRunning 2052 "旧版 DSH 仍在运行，已跳过导入。"
+LangString legacyImportRunning 1033 "The old DSH app is still running. Import was skipped."
+LangString legacyImportFailed 2052 "旧数据未能导入。专版安装可以继续，关闭旧版后也可手动导入。"
+LangString legacyImportFailed 1033 "Old DSH data could not be imported. Installation can continue. You can import it manually after closing the old app."
+
 !macro customInstall
   ; Electron's Windows sandbox must be able to read the installed executable
   ; and resources, including when the parent has AppContainer-specific ACEs.
@@ -118,6 +125,34 @@ Var pid
     SetErrorLevel 2
     Quit
   ${endIf}
+
+  ; Use the current user's Home. All-users and silent installs do not import personal data.
+  ${if} $installMode == "CurrentUser"
+  ${andIfNot} ${Silent}
+  ${andIfNot} ${isUpdated}
+    StrCpy $R2 "$INSTDIR\resources\runtime\x64\primary-runtime\dependencies\node\bin\node.exe"
+    StrCpy $R3 "$INSTDIR\resources\app\lib\installer-legacy-import.js"
+    nsExec::Exec '"$R2" "$R3" --check'
+    Pop $R0
+    ${if} $R0 == "0"
+      MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2 "$(legacyImportPrompt)" IDNO legacy_import_done
+      !insertmacro FIND_PROCESS "DSH Desktop.exe" $R0
+      ${if} $R0 == 0
+        MessageBox MB_OK|MB_ICONINFORMATION "$(legacyImportRunning)"
+      ${elseIf} $R0 == "1"
+        nsExec::Exec '"$R2" "$R3" --copy'
+        Pop $R0
+        ${if} $R0 != "0"
+          MessageBox MB_OK|MB_ICONEXCLAMATION "$(legacyImportFailed)"
+        ${endIf}
+      ${else}
+        MessageBox MB_OK|MB_ICONEXCLAMATION "$(legacyImportFailed)"
+      ${endIf}
+    ${elseIf} $R0 != "2"
+      MessageBox MB_OK|MB_ICONEXCLAMATION "$(legacyImportFailed)"
+    ${endIf}
+  ${endIf}
+  legacy_import_done:
 
   ; Relaunch a visible in-app update without stopping on the Finish page.
   ${if} ${isUpdated}

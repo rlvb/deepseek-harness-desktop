@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { assertEnterpriseHomeIsolated, resolveEnterpriseHome } from '../src/enterprise-home.ts'
 import { importEnterpriseHome } from '../src/enterprise-home-import.ts'
+import { installerLegacyImportPaths } from '../src/installer-legacy-import.ts'
 
 const roots: string[] = []
 afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }) })
@@ -34,6 +35,20 @@ describe('enterprise data isolation', () => {
 })
 
 describe('explicit enterprise import', () => {
+  it('offers installer migration only for detected legacy data and an unused enterprise home', () => {
+    const user = fixture(), source = join(user, '.dsh'), target = join(user, '.8hcdsh'), appData = join(user, 'AppData')
+    mkdirSync(source)
+    expect(installerLegacyImportPaths(user, appData, {})).toBeUndefined()
+    writeFileSync(join(source, 'settings.yaml'), 'private: true')
+    expect(installerLegacyImportPaths(user, appData, { DSH_HOME: source })).toEqual({ source, target })
+    expect(installerLegacyImportPaths(user, appData, { H8CDSH_HOME: join(user, 'custom') })).toBeUndefined()
+    const dataDirectoryState = join(appData, '8HCDSH Desktop', 'data-directory')
+    mkdirSync(dataDirectoryState, { recursive: true })
+    writeFileSync(join(dataDirectoryState, 'state.json'), '{}')
+    expect(installerLegacyImportPaths(user, appData, {})).toBeUndefined()
+    importEnterpriseHome(source, target, true)
+    expect(installerLegacyImportPaths(user, join(user, 'unused'), {})).toBeUndefined()
+  })
   it('rejects a target alias without changing its destination', () => {
     const root = fixture(), source = join(root, 'legacy'), destination = join(root, 'empty'), target = join(root, 'alias')
     mkdirSync(source)

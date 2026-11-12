@@ -344,9 +344,7 @@ export async function completeOrSkipDesktopSetupWizard(
   const current = readStateBytes(path)
   if (current !== undefined) parseState(current, profileHash)
   assertSafeStateTarget(`${path}.account`)
-  if (outcome === 'completed') {
-    await writeFileAtomic(`${path}.account`, 'pending\n', { mode: STATE_FILE_MODE, dirMode: STATE_DIRECTORY_MODE })
-  } else if (existingPathInfo(`${path}.account`) !== undefined) unlinkSync(`${path}.account`)
+  if (existingPathInfo(`${path}.account`) !== undefined) unlinkSync(`${path}.account`)
   await writeFileAtomic(path, `${JSON.stringify(state, undefined, 2)}\n`, {
     mode: STATE_FILE_MODE,
     dirMode: STATE_DIRECTORY_MODE,

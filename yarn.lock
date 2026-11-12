@@ -18021,12 +18021,12 @@ __metadata:
 
 "dsh-sub2api@file:../../dsh-sub2api::locator=dsh-plugin-desktop%40workspace%3Adsh-plugin-desktop":
   version: 0.1.0
-  resolution: "dsh-sub2api@file:../../dsh-sub2api#../../dsh-sub2api::hash=58306b&locator=dsh-plugin-desktop%40workspace%3Adsh-plugin-desktop"
+  resolution: "dsh-sub2api@file:../../dsh-sub2api#../../dsh-sub2api::hash=98c66b&locator=dsh-plugin-desktop%40workspace%3Adsh-plugin-desktop"
   peerDependencies:
     react: 18.3.1
   bin:
     dsh-sub2api: ./index.mjs
-  checksum: 10c0/014b8600fe15510e3669b3a0d7218dd6ae24197e101fdc5f39834a51dadf1e4be67279c207dbc5f7839fc7e46bb3cc2ead671a4cf19b5ca962c5fbd14462afaa
+  checksum: 10c0/5c0956552e17a1b0875ea8bc1cb6a74b168395b2a906effec59787fb77e7ffeb6b7ed1032feee86f52267a6b7bbbd585f5c342a65c57a1d8744ea195dcfcbcba
   languageName: node
   linkType: hard
 
