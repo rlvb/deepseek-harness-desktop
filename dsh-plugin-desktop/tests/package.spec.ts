@@ -827,8 +827,8 @@ describe('published package surface', () => {
   })
 
   it('fixes the installed application identity', () => {
-    expect(workspaceManifest.version).toBe('2.0.29')
-    expect(manifest.version).toBe('2.0.29')
+    expect(workspaceManifest.version).toBe('2.1.0')
+    expect(manifest.version).toBe('2.1.0')
 
     expect(manifest.build?.productName).toBe('8HCDSH Desktop')
     expect(manifest.build?.appId).toBe('com.chinabeego.8hcdsh.desktop')

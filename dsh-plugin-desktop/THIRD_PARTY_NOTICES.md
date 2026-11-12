@@ -5,7 +5,7 @@ the package names, versions, and licenses for transparency.
 | Package | Version | License |
 | --- | --- | --- |
 | @agentclientprotocol/sdk | 1.4.0 | Apache-2.0 |
-| @agents-anywhere/dsh-bridge-next | 2.1.0-desktop.cb9f491df9a97.r7504932a | MIT |
+| @agents-anywhere/dsh-bridge-next | 2.2.0-desktop.c4232550967ed.r5dbd817f | Apache-2.0 |
 | @anthropic-ai/sdk | 0.129.0 | MIT |
 | @aws-sdk/client-bedrock-runtime | 3.1127.0 | Apache-2.0 |
 | @aws-sdk/core | 3.978.1 | Apache-2.0 |
@@ -30,8 +30,8 @@ the package names, versions, and licenses for transparency.
 | @babel/helper-validator-identifier | 7.29.7 | MIT |
 | @babel/runtime | 7.29.7 | MIT |
 | @dataiku/uv | 0.12.0 | MIT |
-| @dataiku/uv-darwin-arm64 | 0.12.0 | MIT |
-| @dataiku/uv-darwin-x64 | 0.12.0 | MIT |
+| @dataiku/uv-win32-arm64 | 0.12.0 | MIT |
+| @dataiku/uv-win32-x64 | 0.12.0 | MIT |
 | @deepseek-ai/cordis | 4.0.5 | MIT |
 | @deepseek-ai/cordis-plugin-group | 1.0.5 | MIT |
 | @deepseek-ai/cordis-plugin-include | 1.0.10 | MIT |
@@ -340,26 +340,22 @@ the package names, versions, and licenses for transparency.
 | @deepseek-ai/dsh-workspace | 0.2.1-rc.3 | MIT |
 | @deepseek-ai/dsh-workspace-changes | 0.2.1-rc.3 | MIT |
 | @deepseek-ai/libreoffice-kit | 0.1.5 | MPL-2.0 |
-| @deepseek-ai/libreoffice-kit-darwin-arm64 | 0.1.5 | MPL-2.0 |
-| @deepseek-ai/libreoffice-kit-darwin-x64 | 0.1.5 | MPL-2.0 |
+| @deepseek-ai/libreoffice-kit-win32-arm64 | 0.1.5 | MPL-2.0 |
+| @deepseek-ai/libreoffice-kit-win32-x64 | 0.1.5 | MPL-2.0 |
 | @deepseek-ai/node-addon-system | 0.1.2 | BSD-3-Clause |
-| @deepseek-ai/node-addon-system-darwin-arm64 | 0.1.2 | BSD-3-Clause |
-| @deepseek-ai/node-addon-system-darwin-x64 | 0.1.2 | BSD-3-Clause |
 | @deepseek-ai/schemastery | 3.18.5 | MIT |
 | @earendil-works/pi-ai | 1.1.0 | MIT |
 | @earendil-works/pi-telemetry | 1.1.0 | MIT |
 | @eslint-community/regexpp | 4.12.2 | MIT |
 | @google/genai | 2.21.0 | Apache-2.0 |
 | @img/colour | 1.1.0 | MIT |
-| @img/sharp-darwin-arm64 | 0.35.5 | Apache-2.0 |
-| @img/sharp-darwin-x64 | 0.35.5 | Apache-2.0 |
-| @img/sharp-libvips-darwin-arm64 | 1.3.4 | LGPL-3.0-or-later |
-| @img/sharp-libvips-darwin-x64 | 1.3.4 | LGPL-3.0-or-later |
+| @img/sharp-win32-arm64 | 0.35.5 | Apache-2.0 AND LGPL-3.0-or-later |
+| @img/sharp-win32-x64 | 0.35.5 | Apache-2.0 AND LGPL-3.0-or-later |
 | @joplin/turndown-plugin-gfm | 1.0.67 | MIT |
 | @js-temporal/polyfill | 0.5.1 | ISC |
 | @keyv/serialize | 1.1.1 | MIT |
-| @koromix/koffi-darwin-arm64 | 3.1.1 | MIT |
-| @koromix/koffi-darwin-x64 | 3.1.1 | MIT |
+| @koromix/koffi-win32-arm64 | 3.1.1 | MIT |
+| @koromix/koffi-win32-x64 | 3.1.1 | MIT |
 | @mixmark-io/domino | 2.2.0 | BSD-2-Clause |
 | @modelcontextprotocol/client | 2.2.0 | MIT |
 | @modelcontextprotocol/core | 2.2.0 | MIT |
@@ -417,7 +413,6 @@ the package names, versions, and licenses for transparency.
 | @vscode/ripgrep-win32-x64 | 1.18.0 | MIT |
 | @wecom/aibot-node-sdk | 1.0.7 | MIT |
 | @xmanrui/dsh-im | 3.0.8 | MIT |
-
 | @xterm/addon-serialize | 0.14.0 | MIT |
 | @xterm/headless | 6.0.0 | MIT |
 | adm-zip | 0.6.0 | MIT |
@@ -431,7 +426,7 @@ the package names, versions, and licenses for transparency.
 | async-function | 1.0.0 | MIT |
 | async-generator-function | 1.0.0 | MIT |
 | asynckit | 0.4.0 | MIT |
-| axios | 1.20.0 | MIT |
+| axios | 1.21.1 | MIT |
 | base64-js | 1.5.1 | MIT |
 | bignumber.js | 9.3.1 | MIT |
 | bowser | 2.14.1 | MIT |
@@ -465,7 +460,7 @@ the package names, versions, and licenses for transparency.
 | default-browser-id | 5.0.1 | MIT |
 | define-lazy-prop | 3.0.0 | MIT |
 | delayed-stream | 1.0.0 | MIT |
-
+| depd | 2.0.0 | MIT |
 | detect-libc | 2.1.2 | Apache-2.0 |
 | dfa | 1.2.0 | MIT |
 | diff | 9.0.0 | BSD-3-Clause |
@@ -474,18 +469,19 @@ the package names, versions, and licenses for transparency.
 | dsh-community-market | 0.1.0-dev.0 | MIT |
 | dsh-search-plugin | 0.1.0 | MIT |
 | dsh-sub2api | 0.1.0 | MIT |
-| dshmarket | 1.66.14 | MIT |
+| dshmarket | 1.73.18 | MIT |
 | dunder-proto | 1.0.1 | MIT |
-
 | ecdsa-sig-formatter | 1.0.11 | Apache-2.0 |
 | ee-first | 1.1.1 | MIT |
 | emoji-regex | 8.0.0 | MIT |
+| encodeurl | 2.0.0 | MIT |
 | es-define-property | 1.0.1 | MIT |
 | es-errors | 1.3.0 | MIT |
 | es-object-atoms | 1.1.2 | MIT |
 | es-set-tostringtag | 2.1.0 | MIT |
+| escape-html | 1.0.3 | MIT |
+| etag | 1.8.1 | MIT |
 | eventemitter3 | 5.0.4 | MIT |
-
 | eventsource | 3.0.7 | MIT |
 | eventsource-parser | 3.1.1 | MIT |
 | execa | 10.1.0 | MIT |
@@ -497,7 +493,7 @@ the package names, versions, and licenses for transparency.
 | fflate | 0.8.2 | MIT |
 | figures | 6.1.0 | MIT |
 | find-up | 4.1.0 | MIT |
-| follow-redirects | 1.16.1 | MIT |
+| follow-redirects | 1.16.3 | MIT |
 | fontkit | 2.0.4 | MIT |
 | form-data | 4.0.6 | MIT |
 | form-data-encoder | 4.1.0 | MIT |
@@ -553,7 +549,9 @@ the package names, versions, and licenses for transparency.
 | lowercase-keys | 3.0.0 | MIT |
 | lucide-react | 1.41.0 | ISC |
 | math-intrinsics | 1.1.0 | MIT |
-
+| meshcall | 0.3.0 | MIT |
+| meshcall-router-win32-arm64 | 0.3.0 | MIT |
+| meshcall-router-win32-x64 | 0.3.0 | MIT |
 | mime-db | 1.54.0 | MIT |
 | mime-types | 3.0.2 | MIT |
 | mimic-response | 4.0.0 | MIT |
@@ -564,8 +562,8 @@ the package names, versions, and licenses for transparency.
 | node-addon-api | 7.1.1 | MIT |
 | node-addon-native-custom-loader | 0.1.9 | MIT |
 | node-addon-require-builtin | 0.1.9 | MIT |
-| node-addon-require-builtin-darwin-arm64 | 0.1.9 | MIT |
-| node-addon-require-builtin-darwin-x64 | 0.1.9 | MIT |
+| node-addon-require-builtin-win32-arm64-msvc | 0.1.9 | MIT |
+| node-addon-require-builtin-win32-x64-msvc | 0.1.9 | MIT |
 | node-domexception | 1.0.0 | MIT |
 | node-fetch | 3.3.2 | MIT |
 | node-pty | 1.2.0-beta.15 | MIT |
@@ -625,9 +623,8 @@ the package names, versions, and licenses for transparency.
 | sharp | 0.35.5 | Apache-2.0 |
 | shebang-command | 2.0.0 | MIT |
 | shebang-regex | 3.0.0 | MIT |
-| sherpa-onnx-darwin-arm64 | 1.13.8 | Apache-2.0 |
-| sherpa-onnx-darwin-x64 | 1.13.8 | Apache-2.0 |
 | sherpa-onnx-node | 1.13.8 | Apache-2.0 |
+| sherpa-onnx-win-x64 | 1.13.8 | Apache-2.0 |
 | signal-exit | 4.1.0 | ISC |
 | sonner | 2.0.8 | MIT |
 | standardwebhooks | 1.1.1 | MIT |
