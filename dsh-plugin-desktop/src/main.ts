@@ -1632,6 +1632,7 @@ async function start(): Promise<void> {
           desktopProxyOverlay: proxyResolution.overlay,
           desktopPnpmBootstrap, primaryRuntime, diagnosticRunId: diagnosticRunId(), logDirectory: join(desktopUserDataDir, 'logs', 'host') },
         runtime, rendererToken: browserAccess.rendererHeader.value,
+        loginWindowParent: () => runtime.loginWindowParent,
         prepareCertificate: prepareHostCertificate,
         bindHost: host => generation.bindHost(host), requestQuit,
         onFailure: (error, exit) => {
@@ -1710,7 +1711,7 @@ async function start(): Promise<void> {
           // profile-overlay resolver used by packaged Electron.
           hostCtx.loader.internal = undefined
           generation.bindHost(hostCtx)
-          const embeddedBrowser = new DesktopEmbeddedBrowserService()
+          const embeddedBrowser = new DesktopEmbeddedBrowserService(() => runtime.loginWindowParent)
           hostCtx.provide('desktopEmbeddedBrowser', embeddedBrowser)
           hostCtx.effect(
             () => () => embeddedBrowser.dispose(),

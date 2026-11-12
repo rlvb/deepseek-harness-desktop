@@ -1,9 +1,17 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { BrowserWindow } from 'electron'
 
 interface LoginWindowFixture {
   close(): void
+  isDestroyed(): boolean
   emit(event: string): void
+  readonly options: Electron.BrowserWindowConstructorOptions
+  readonly show: ReturnType<typeof vi.fn>
+  readonly moveTop: ReturnType<typeof vi.fn>
+  readonly focus: ReturnType<typeof vi.fn>
   readonly contents: {
+    emit(event: string, ...args: unknown[]): void
+    setWindowOpenHandler: ReturnType<typeof vi.fn>
     getURL: ReturnType<typeof vi.fn>
     executeJavaScript: ReturnType<typeof vi.fn>
   }
@@ -30,7 +38,7 @@ vi.mock('electron', async () => {
       executeJavaScript: fixture.readStorage,
       session: { clearStorageData: fixture.clearStorage, cookies: { get: fixture.readCookies } },
     })
-    constructor() {
+    constructor(readonly options: Electron.BrowserWindowConstructorOptions) {
       super()
       fixture.windows.push(this)
     }
@@ -39,6 +47,10 @@ vi.mock('electron', async () => {
       return this.contents
     }
     isDestroyed() { return this.destroyed }
+    isMinimized() { return false }
+    show = vi.fn()
+    moveTop = vi.fn()
+    focus = vi.fn()
     removeMenu() {}
     loadURL = fixture.loadURL
     close() { this.destroyed = true; this.emit('closed') }
@@ -74,6 +86,32 @@ it('returns the session before destroying the sign-in window', async () => {
     storage: { auth_token: 'test-token' }, userAgent: 'Chrome/140.0.0.0',
     finalUrl: 'https://gateway.example/dashboard', cookieHeader: 'oauth_session=test-cookie',
   })
+})
+
+it('focuses the owned login window and approved OAuth popup, then destroys both on cancellation', async () => {
+  const parent = new BrowserWindow()
+  service = new DesktopEmbeddedBrowserService(() => parent)
+  const pending = service.login(options)
+  const rejected = expect(pending).rejects.toThrow('desktop embedded login was cancelled')
+  const login = fixture.windows[1]!
+  expect(login.options).toMatchObject({ parent, alwaysOnTop: true })
+  expect(login.show).toHaveBeenCalledOnce()
+  expect(login.moveTop).toHaveBeenCalledOnce()
+  expect(login.focus).toHaveBeenCalledOnce()
+
+  const openPopup = login.contents.setWindowOpenHandler.mock.calls[0]![0]
+  expect(openPopup({ url: 'https://other.example/login' })).toEqual({ action: 'deny' })
+  const allowed = openPopup({ url: 'https://login.dingtalk.com/oauth' })
+  expect(allowed).toMatchObject({
+    action: 'allow', overrideBrowserWindowOptions: { parent: login, alwaysOnTop: true },
+  })
+  const popup = new BrowserWindow(allowed.overrideBrowserWindowOptions)
+  login.contents.emit('did-create-window', popup)
+  expect(fixture.windows[2]!.focus).toHaveBeenCalledOnce()
+  login.close()
+  await rejected
+  expect(popup.isDestroyed()).toBe(true)
+  expect(parent.isDestroyed()).toBe(false)
 })
 
 it('reports cancellation without touching destroyed webContents and permits retry', async () => {

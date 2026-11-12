@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 // dsh 0.1.7-alpha.1 renamed `SettingsScope<T>` to `ConfigForm<T>` and
 // `ctx.settingsScope.bind({ namespace })` to `ctx.configForms.get(entryId)`.
@@ -46,6 +47,12 @@ import {
 import { en, zh, type DesktopSettingsLocaleKey } from '../src/client/desktop-settings-locales.ts'
 import { installDesktopSettingsStyles } from '../src/client/desktop-settings-styles.ts'
 import { DESKTOP_PACKAGE_NAME } from '../src/product-identity.ts'
+
+vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => ({
+  IconSettingsOutlineMedium: () => null,
+  Menu: () => null,
+  MenuItemButton: () => null,
+}))
 
 const BROWSER_AUTH_TOKEN = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA'
 const CA_FINGERPRINT = 'a'.repeat(64)
@@ -748,18 +755,22 @@ describe('Desktop settings Slot registration', () => {
     expect(actionOptions.inject()).toHaveProperty('api')
     expect(actionComponent).toBe(DesktopTerminalSettingsAction)
     const [updateOptions, updateComponent] = register.mock.calls[2] as unknown as [
-      { id: string; order: number; locale: string; label: () => string; inject: () => Record<string, unknown> },
+      { id: string; order: number; locale: string; inject: () => Record<string, unknown> },
       unknown,
     ]
     expect(updateOptions).toMatchObject({
-      name: 'sidebar.footer.action',
+      name: 'desktop.settings.menu.action',
       id: 'desktop-update',
       order: 12,
       locale: DESKTOP_SETTINGS_LOCALE_NAMESPACE,
     })
-    expect(updateOptions.label()).toBe(`${DESKTOP_SETTINGS_LOCALE_NAMESPACE}:updateAction`)
     expect(updateOptions.inject()).toHaveProperty('api')
     expect(updateComponent).toBeTypeOf('function')
+    expect(register).toHaveBeenCalledWith(expect.objectContaining({
+      name: 'settings.launcher',
+      priority: -100,
+      children: { 'desktop.settings.menu.action': { kind: 'list', scope: 'root' } },
+    }), expect.any(Function))
     expect(inject).toHaveBeenCalledWith('plugins.bundle.hidden', expect.any(Function))
     expect(register).toHaveBeenCalledWith({
       name: 'plugins.bundle.hidden',

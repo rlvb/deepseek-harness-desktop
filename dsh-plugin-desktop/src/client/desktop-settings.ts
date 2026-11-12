@@ -6,6 +6,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import { DesktopSettingsSection, type DesktopNotificationSettings, type DesktopShellSettings } from './DesktopSettingsSection.tsx'
 import { DesktopTerminalSettingsAction } from './DesktopTerminalSettingsAction.tsx'
 import { DesktopUpdateLauncher } from './DesktopUpdateLauncher.tsx'
+import { EnterpriseSettingsLauncher } from './EnterpriseSettingsLauncher.tsx'
 import { createDesktopSettingsApi } from './desktop-settings-api.ts'
 import { en, zh, type DesktopSettingsLocaleKey } from './desktop-settings-locales.ts'
 import { installDesktopSettingsStyles } from './desktop-settings-styles.ts'
@@ -125,15 +126,22 @@ export function applyDesktopSettings(
     inject: () => ({ api }),
   }, DesktopTerminalSettingsAction))
   if (environment.platform !== 'linux') {
-    ctx.slots.inject('sidebar.footer.action', () => ctx.slots.register({
-      name: 'sidebar.footer.action',
+    ctx.slots.inject('desktop.settings.menu.action', () => ctx.slots.register({
+      name: 'desktop.settings.menu.action',
       id: 'desktop-update',
       order: 12,
-      label: () => t('updateAction'),
       locale: DESKTOP_SETTINGS_LOCALE_NAMESPACE,
       inject: () => ({ api }),
     }, DesktopUpdateLauncher))
   }
+  ctx.slots.inject('settings.launcher', () => ctx.slots.register({
+    name: 'settings.launcher',
+    priority: -100,
+    locale: DESKTOP_SETTINGS_LOCALE_NAMESPACE,
+    children: {
+      'desktop.settings.menu.action': { kind: 'list', scope: 'root' },
+    },
+  }, EnterpriseSettingsLauncher))
 
   // The Plugins overview owns built-in Market and Remote Control selection.
   // Their bundles must not expose duplicate switches in the generic plugin list.

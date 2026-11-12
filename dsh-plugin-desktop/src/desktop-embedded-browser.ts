@@ -80,6 +80,14 @@ function hasAuthValue(storage: Readonly<Record<string, string>>): boolean {
   return Object.values(storage).some(value => value.length > 0)
 }
 
+function showLoginWindow(window: BrowserWindow): void {
+  if (window.isDestroyed()) return
+  if (window.isMinimized()) window.restore()
+  window.show()
+  window.moveTop()
+  window.focus()
+}
+
 /** Settle on window close even if Electron is still awaiting navigation or script execution. */
 function awaitBrowserOperation<T>(task: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -101,6 +109,8 @@ export class DesktopEmbeddedBrowserService implements DesktopEmbeddedBrowser {
   private window: BrowserWindow | undefined
   private disposed = false
   private loginTask: Promise<DesktopEmbeddedBrowserLoginResult> | undefined
+
+  constructor(private readonly getParent: () => BrowserWindow | undefined = () => undefined) {}
 
   login(options: DesktopEmbeddedBrowserLoginOptions): Promise<DesktopEmbeddedBrowserLoginResult> {
     if (this.disposed) return Promise.reject(new Error('desktop embedded browser is disposed'))
@@ -133,13 +143,16 @@ export class DesktopEmbeddedBrowserService implements DesktopEmbeddedBrowser {
   private async runLogin(options: DesktopEmbeddedBrowserLoginOptions): Promise<DesktopEmbeddedBrowserLoginResult> {
     const origins = new Set(options.allowedOrigins)
     const loginUrl = assertLoginUrl(options.url, origins)
+    const parent = this.getParent()
     const window = new BrowserWindow({
       title: options.title ?? 'DSH Sub2API 登录',
       width: options.width ?? DEFAULT_WIDTH,
       height: options.height ?? DEFAULT_HEIGHT,
       minWidth: 420,
       minHeight: 600,
-      show: true,
+      show: false,
+      alwaysOnTop: true,
+      ...(parent !== undefined && !parent.isDestroyed() ? { parent } : {}),
       autoHideMenuBar: true,
       webPreferences: {
         contextIsolation: true,
@@ -188,7 +201,20 @@ export class DesktopEmbeddedBrowserService implements DesktopEmbeddedBrowser {
     }
     webContents.on('will-navigate', navigate)
     webContents.on('will-redirect', navigate)
-    webContents.setWindowOpenHandler(({ url }) => ({ action: isAllowed(url) ? 'allow' : 'deny' }))
+    const popups = new Set<BrowserWindow>()
+    const trackPopups = (opener: BrowserWindow, contents: Electron.WebContents): void => {
+      contents.setWindowOpenHandler(({ url }) => isAllowed(url) ? {
+        action: 'allow',
+        overrideBrowserWindowOptions: { parent: opener, show: false, alwaysOnTop: true, autoHideMenuBar: true },
+      } : { action: 'deny' })
+      contents.on('did-create-window', child => {
+        popups.add(child)
+        child.once('closed', () => { popups.delete(child) })
+        trackPopups(child, child.webContents)
+        showLoginWindow(child)
+      })
+    }
+    trackPopups(window, webContents)
     const cleanup = (): void => {
       clearTimeout(timeout)
       window.off('closed', closed)
@@ -197,6 +223,7 @@ export class DesktopEmbeddedBrowserService implements DesktopEmbeddedBrowser {
         webContents.off('will-redirect', navigate)
       }
       if (this.window === window) this.window = undefined
+      for (const popup of popups) if (!popup.isDestroyed()) popup.destroy()
       if (!window.isDestroyed()) window.destroy()
     }
     const assertOpen = (): void => {
@@ -204,6 +231,7 @@ export class DesktopEmbeddedBrowserService implements DesktopEmbeddedBrowser {
       controller.signal.throwIfAborted()
     }
     try {
+      showLoginWindow(window)
       await awaitBrowserOperation(browserSession.clearStorageData({
         origin: loginUrl.origin, storages: ['localstorage', 'cookies'],
       }), controller.signal)

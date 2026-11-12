@@ -20,6 +20,7 @@ import type { DesktopLanHttpsRuntimeOptions } from './lan-https-runtime.ts'
 export interface IsolatedHostOptions {
   host: DesktopHostOptions
   runtime: DesktopRuntime
+  loginWindowParent?: () => Electron.BrowserWindow | undefined
   rendererToken: string
   prepareCertificate: NonNullable<DesktopLanHttpsRuntimeOptions['prepareCertificate']>
   bindHost(host: DesktopStartupGenerationHost): void
@@ -76,7 +77,7 @@ export async function startIsolatedDesktopHost(options: IsolatedHostOptions): Pr
   // BrowserWindow is only available in Electron's main process. Keep the
   // actual browser service here and expose only a bounded, typed RPC seam to
   // the isolated Host process.
-  const embeddedBrowser = new DesktopEmbeddedBrowserService()
+  const embeddedBrowser = new DesktopEmbeddedBrowserService(options.loginWindowParent)
   rpc.handle('desktop-embedded-browser-login', async args => {
     const options = args[0] as DesktopEmbeddedBrowserLoginOptions
     return embeddedBrowser.login(options) as Promise<DesktopEmbeddedBrowserLoginResult>

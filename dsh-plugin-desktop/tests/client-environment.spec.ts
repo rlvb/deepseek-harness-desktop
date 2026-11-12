@@ -56,7 +56,7 @@ describe('desktop client environment', () => {
       apply(ctx)
       expect(inject.mock.calls.map(([name]) => name)).toEqual([
         'sidebar.brand.name', 'settings.section', 'settings.action',
-        ...(platform === 'linux' ? [] : ['sidebar.footer.action']), 'plugins.bundle.hidden',
+        ...(platform === 'linux' ? [] : ['desktop.settings.menu.action']), 'settings.launcher', 'plugins.bundle.hidden',
       ])
       expect(effect.mock.calls.map(([, label]) => label)).not.toContain('desktop: independent compatibility frame styles')
     } finally {

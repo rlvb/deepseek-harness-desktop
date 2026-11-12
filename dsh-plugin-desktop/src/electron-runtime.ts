@@ -185,6 +185,12 @@ export class ElectronDesktopRuntime implements DesktopRuntime {
   configureDeveloperLogging(preferences: DiagnosticPreferences): void { configureDeveloperLogging(preferences) }
 
   setupOnboarding?: import('./setup-onboarding-bridge.ts').DesktopOnboardingBridge
+
+  /** Parent for a transient sign-in window from the active shell generation. */
+  get loginWindowParent(): Electron.BrowserWindow | undefined {
+    return this.generation?.windowOwner
+  }
+
   readonly platform: DesktopPlatform
   private readonly platformStrategy: ElectronPlatformStrategy
   readonly updates: DesktopUpdateAdapter

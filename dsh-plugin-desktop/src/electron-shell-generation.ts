@@ -883,6 +883,11 @@ export class ElectronShellGeneration {
       : await dialog.showOpenDialog(window, options)
   }
 
+  /** Live owner for an auxiliary native window. */
+  get windowOwner(): BrowserWindow | undefined {
+    return this.window?.isDestroyed() === false ? this.window : undefined
+  }
+
   async showMessageBox(options: Electron.MessageBoxOptions): Promise<Electron.MessageBoxReturnValue> {
     const window = this.window
     return window === undefined || window.isDestroyed()

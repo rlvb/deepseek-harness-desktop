@@ -55,25 +55,30 @@ body [data-slot="sidebar.footer.action"] > * {
   flex: none;
   min-width: 0;
 }
-body .dshTokenFactoryLauncher { display: grid; gap: 4px; width: 100%; }
-body .dshTokenFactoryLauncher > button {
+body .dshEnterpriseSettingsLauncher {
   display: flex;
   align-items: center;
   gap: 8px;
+  width: 100%;
   min-width: 0;
   height: 36px;
   padding: 0 8px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 10px;
   background: transparent;
   color: inherit;
   font: inherit;
-  white-space: nowrap;
+  text-align: left;
   cursor: pointer;
 }
-body .dshTokenFactoryLauncher > button:hover { background: rgba(128, 128, 128, 0.1); }
-body .dshTokenFactoryLauncher > button > span:last-child { overflow: hidden; text-overflow: ellipsis; }
-body .dshTokenFactoryLauncher[data-wide='false'] > button { width: 36px; padding: 0; justify-content: center; margin: auto; }
+body .dshEnterpriseSettingsLauncher:hover,
+body .dshEnterpriseSettingsLauncher[aria-expanded="true"] { background: rgba(128, 128, 128, 0.12); }
+body .dshEnterpriseSettingsLauncher[data-wide="false"] {
+  width: 36px;
+  justify-content: center;
+  margin-inline: auto;
+  padding: 0;
+}
 body .dshTokenFactoryMark { width: 18px; height: 18px; flex: none; border: 1px solid currentColor; border-radius: 50%; text-align: center; line-height: 16px; }
 body .dshTokenFactoryDialog {
   width: min(760px, calc(100vw - 32px));
@@ -86,46 +91,6 @@ body .dshTokenFactoryDialog {
   color: var(--foreground, inherit);
 }
 body .dshTokenFactoryDialog::backdrop { background: rgba(0, 0, 0, 0.35); }
-body .dshDesktopUpdateLauncher {
-  display: flex;
-  align-items: center;
-  box-sizing: border-box;
-  width: calc(100% + 4px);
-  height: 42px;
-  margin: 4px -2px;
-  padding: 0 10px 0 8px;
-  gap: 8px;
-  justify-content: flex-start;
-  overflow: hidden;
-  border: 1px solid transparent;
-  border-radius: 12px;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: left;
-  white-space: nowrap;
-  cursor: pointer;
-}
-body .dshDesktopUpdateLauncher:hover:not(:disabled) {
-  background: rgba(128, 128, 128, 0.1);
-}
-body .dshDesktopUpdateLauncher:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 1px;
-}
-body .dshDesktopUpdateLauncher:disabled {
-  cursor: progress;
-  opacity: 0.68;
-}
-body .dshDesktopUpdateLauncher[data-wide='false'] {
-  width: 36px;
-  height: 36px;
-  margin: 8px auto 10px;
-  padding: 0;
-  gap: 0;
-  justify-content: center;
-  border-radius: 50%;
-}
 `
 
 /** Install the footer stacking sheet once; tolerate headless Client boot. */
