@@ -25,19 +25,23 @@ export class HostRpc {
   }
   call<T = void>(method: string, args: unknown[] = [], signal?: AbortSignal, timeoutMs = this.timeoutMs): Promise<T> {
     if (this.closed) return Promise.reject(new Error('DSH Host channel closed'))
-    if (signal?.aborted) return Promise.reject(new Error('DSH Host call cancelled'))
+    if (signal?.aborted) return Promise.reject(new Error(`DSH Host call cancelled: ${method}`))
     const id = ++this.sequence
     const end = diagnosticOperation('process.ipc', 'call', { method, requestId: id })
     return new Promise<T>((settle, fail) => {
       const resolve = (value: T) => { end(); settle(value) }
       const reject = (error: Error) => { end(error); fail(error) }
-      const abort = () => {
-        this.pending.delete(id)
+      const cancel = (error: Error) => {
+        if (!this.pending.delete(id)) return
         cleanup()
         try { this.port.send({ kind: 'cancel', id }) } catch { /* channel already gone */ }
-        reject(new Error('DSH Host call cancelled or timed out'))
+        reject(error)
       }
-      const timer = timeoutMs === 0 ? undefined : setTimeout(abort, timeoutMs)
+      const abort = () => cancel(new Error(`DSH Host call cancelled: ${method}`))
+      const timer = timeoutMs === 0 ? undefined : setTimeout(
+        () => cancel(new Error(`DSH Host call timed out after ${timeoutMs}ms: ${method}`)),
+        timeoutMs,
+      )
       const cleanup = () => { clearTimeout(timer); signal?.removeEventListener('abort', abort) }
       this.pending.set(id, { resolve, reject, cleanup })
       signal?.addEventListener('abort', abort, { once: true })

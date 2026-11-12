@@ -18,7 +18,7 @@ vi.mock('../src/desktop-embedded-browser.ts', () => ({
   },
 }))
 import {
-  formatUnexpectedHostExit, HOST_STDERR_TAIL_CHARS, startIsolatedDesktopHost,
+  formatUnexpectedHostExit, HOST_BOOT_TIMEOUT_MS, HOST_STDERR_TAIL_CHARS, startIsolatedDesktopHost,
   type IsolatedHostExit, type IsolatedHostOptions,
 } from '../src/host-process.ts'
 
@@ -43,6 +43,31 @@ function fixture() {
   } as unknown as IsolatedHostOptions
   return { child, messages, options, onFailure, host: () => host }
 }
+it('allows cold Profile plugin startup to exceed the previous two-minute deadline', async () => {
+  const f = fixture()
+  f.child.postMessage.mockImplementation(message => {
+    if (message.kind === 'call' && message.method === 'stop') {
+      queueMicrotask(() => f.child.emit('message', { kind: 'result', id: message.id, value: undefined }))
+    }
+  })
+  vi.useFakeTimers()
+  let settled = false
+  const startup = startIsolatedDesktopHost(f.options).then(() => { settled = true }, () => { settled = true })
+  try {
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(HOST_BOOT_TIMEOUT_MS).toBe(5 * 60_000)
+    expect(settled).toBe(false)
+    f.child.emit('message', { kind: 'result', id: 1, value: { pid: 123 } })
+    await startup
+    await f.host().fiber.dispose()
+  } finally {
+    if (!settled) {
+      f.child.emit('message', { kind: 'result', id: 1, value: { pid: 123 } })
+      await startup
+    }
+    vi.useRealTimers()
+  }
+})
 it('binds the child before startup and makes repeated teardown idempotent', async () => {
   const f = fixture()
   await startIsolatedDesktopHost(f.options)

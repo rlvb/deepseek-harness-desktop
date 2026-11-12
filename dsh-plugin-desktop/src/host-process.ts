@@ -42,6 +42,8 @@ export interface IsolatedHostExit {
 
 /** Enough for a fail-loud diagnostic with its inspected cause chain, small enough for one log entry. */
 export const HOST_STDERR_TAIL_CHARS = 16 * 1024
+/** Cold plugin trees on resource-limited PCs may need longer than the default IPC deadline. */
+export const HOST_BOOT_TIMEOUT_MS = 5 * 60_000
 
 /** The Desktop log entry for an unexpected Host exit: the reason, then what the Host said last. */
 export function formatUnexpectedHostExit(error: Error, exit: IsolatedHostExit): string {
@@ -125,7 +127,12 @@ export async function startIsolatedDesktopHost(options: IsolatedHostOptions): Pr
   options.bindHost({ fiber: { dispose: stop } })
   try {
     const { desktopLaunchEnvironment, ...host } = options.host
-    await rpc.call('boot', [{ ...host, launchEnvironmentLayers: serializeHostEnvironment(desktopLaunchEnvironment) }, runtimeSnapshot(options.runtime), options.rendererToken])
+    await rpc.call(
+      'boot',
+      [{ ...host, launchEnvironmentLayers: serializeHostEnvironment(desktopLaunchEnvironment) }, runtimeSnapshot(options.runtime), options.rendererToken],
+      undefined,
+      HOST_BOOT_TIMEOUT_MS,
+    )
     booted = true
   } catch (cause) {
     await stop()

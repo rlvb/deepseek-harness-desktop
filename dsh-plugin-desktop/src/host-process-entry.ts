@@ -52,7 +52,7 @@ rpc.handle('stop', release)
 // upstream CLI: report, release what this generation holds, exit 1. The supervisor then sees an
 // unexpected exit and keeps this stderr diagnostic in the Desktop log.
 installFailLoud(DESKTOP_PACKAGE_NAME, process, release)
-rpc.handle('boot', async args => {
+rpc.handle('boot', async (args, signal) => {
   const [wire, snapshot, token] = args as [Omit<DesktopHostOptions, 'desktopLaunchEnvironment'> & { launchEnvironmentLayers: LaunchEnvironmentLayerInput[] }, RuntimeSnapshot, string]
   const options: DesktopHostOptions = { ...wire, desktopLaunchEnvironment: createLaunchEnvironmentSnapshot(wire.launchEnvironmentLayers) }
   if (starting || stopping) throw new Error('DSH Host generation already started or stopped')
@@ -87,7 +87,8 @@ rpc.handle('boot', async args => {
       prepareCertificate: () => rpc.call('certificate'),
     })
     inspectServices = await bootDesktopHost(options, runtime, browser, lan, embeddedBrowser,
-      value => { host = value }, code => { void rpc.call('quit', [code]).catch(() => {}) })
+      value => { host = value }, code => { void rpc.call('quit', [code]).catch(() => {}) }, signal)
+    if (signal.aborted) throw new Error('DSH Host startup cancelled')
     if (stopping) { await host?.fiber.dispose(); throw new Error('DSH Host stopped during startup') }
     await runtime.mountScheduled()
     return { pid: process.pid }
