@@ -4,7 +4,7 @@
 
 <h1 align="center">DSH Desktop</h1>
 
-> 本地企业 Stable 为 **8HCDSH Desktop**。与公开版并存、旧配置导入及后续上游同步请参阅 [企业版隔离说明](docs/enterprise-isolation.md)。
+> 本地企业 Stable 为 **8HCDSH Desktop 2.1.0**。见 [2.1.0 本地构建记录](docs/releases/2.1.0.md)；与公开版并存、旧配置导入及后续上游同步请参阅 [企业版隔离说明](docs/enterprise-isolation.md)。
 
 <p align="center">
   <strong>基于 DeepSeek Harness 构建的 Windows、macOS 和 Linux 开源桌面客户端。</strong>
