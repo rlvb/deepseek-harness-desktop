@@ -151,7 +151,8 @@ export class DesktopEmbeddedBrowserService implements DesktopEmbeddedBrowser {
       minWidth: 420,
       minHeight: 600,
       show: false,
-      alwaysOnTop: true,
+      // The owner keeps this above Desktop. Global topmost would cover
+      // the native confirmation window opened by the separate DingTalk app.
       ...(parent !== undefined && !parent.isDestroyed() ? { parent } : {}),
       autoHideMenuBar: true,
       webPreferences: {
@@ -205,7 +206,7 @@ export class DesktopEmbeddedBrowserService implements DesktopEmbeddedBrowser {
     const trackPopups = (opener: BrowserWindow, contents: Electron.WebContents): void => {
       contents.setWindowOpenHandler(({ url }) => isAllowed(url) ? {
         action: 'allow',
-        overrideBrowserWindowOptions: { parent: opener, show: false, alwaysOnTop: true, autoHideMenuBar: true },
+        overrideBrowserWindowOptions: { parent: opener, show: false, alwaysOnTop: false, autoHideMenuBar: true },
       } : { action: 'deny' })
       contents.on('did-create-window', child => {
         popups.add(child)

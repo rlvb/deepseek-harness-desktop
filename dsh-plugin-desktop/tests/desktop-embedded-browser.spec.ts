@@ -88,13 +88,14 @@ it('returns the session before destroying the sign-in window', async () => {
   })
 })
 
-it('focuses the owned login window and approved OAuth popup, then destroys both on cancellation', async () => {
+it('focuses the owned login and OAuth popup without blocking native DingTalk confirmation', async () => {
   const parent = new BrowserWindow()
   service = new DesktopEmbeddedBrowserService(() => parent)
   const pending = service.login(options)
   const rejected = expect(pending).rejects.toThrow('desktop embedded login was cancelled')
   const login = fixture.windows[1]!
-  expect(login.options).toMatchObject({ parent, alwaysOnTop: true })
+  expect(login.options.parent).toBe(parent)
+  expect(login.options.alwaysOnTop ?? false).toBe(false)
   expect(login.show).toHaveBeenCalledOnce()
   expect(login.moveTop).toHaveBeenCalledOnce()
   expect(login.focus).toHaveBeenCalledOnce()
@@ -103,7 +104,7 @@ it('focuses the owned login window and approved OAuth popup, then destroys both 
   expect(openPopup({ url: 'https://other.example/login' })).toEqual({ action: 'deny' })
   const allowed = openPopup({ url: 'https://login.dingtalk.com/oauth' })
   expect(allowed).toMatchObject({
-    action: 'allow', overrideBrowserWindowOptions: { parent: login, alwaysOnTop: true },
+    action: 'allow', overrideBrowserWindowOptions: { parent: login, alwaysOnTop: false },
   })
   const popup = new BrowserWindow(allowed.overrideBrowserWindowOptions)
   login.contents.emit('did-create-window', popup)
