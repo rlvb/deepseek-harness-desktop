@@ -801,26 +801,38 @@ async function start(): Promise<void> {
       )
       homeDir = dataDirectoryLocation.homeDir
       if (app.isPackaged && process.platform === 'win32') {
+        const zh = desktopLocaleFromLanguageTag(app.getLocale()) === 'zh'
+        let migrationConfirmed = false
         try {
           const userHome = app.getPath('home')
           const migration = planEnterpriseWorkspaceImport(userHome, homeDir)
           if (migration !== undefined) {
-            const zh = desktopLocaleFromLanguageTag(app.getLocale()) === 'zh'
             const result = await showDesktopDialog({
               type: 'question',
-              title: zh ? '导入旧版 DSH 项目' : 'Import projects from DSH',
-              message: zh ? `发现 ${migration.count} 个可导入的旧版工作区` : `Found ${migration.count} workspaces to import`,
+              title: zh ? '导入旧版 DSH 项目与会话' : 'Import projects and conversations from DSH',
+              message: zh
+                ? `可导入 ${migration.count} 个工作区、${migration.sessionCount} 条工作区会话`
+                : `Found ${migration.count} workspaces and ${migration.sessionCount} workspace conversations to import`,
               detail: zh
-                ? '将旧版工作区的目录和名称添加到企业版。原项目文件、旧版会话和 API Key 保留在原处。'
-                : 'Add the old workspace folders and names to this edition. Project files, old conversations, and API keys stay where they are.',
-              buttons: zh ? ['导入项目', '下次再说'] : ['Import projects', 'Later'],
+                ? '复制旧版会话记录和附件，并关联到企业版的对应工作区。现有企业会话和原版数据均保留。'
+                : 'Copy old conversation records and attachments into their workspaces. Existing enterprise conversations and original data are kept.',
+              buttons: zh ? ['导入', '下次再说'] : ['Import', 'Later'],
               defaultId: 1,
               cancelId: 1,
             })
-            if (result.response === 0) await importEnterpriseWorkspaces(userHome, homeDir)
+            if (result.response === 0) {
+              migrationConfirmed = true
+              await importEnterpriseWorkspaces(userHome, homeDir)
+            }
           }
         } catch (cause) {
           electronLogger.error(`${BIN_NAME}: project import could not be completed: ${cause instanceof Error ? cause.message : String(cause)}`)
+          if (migrationConfirmed) await showDesktopDialog({
+            type: 'warning',
+            title: zh ? '旧版会话导入未完成' : 'Conversation import did not finish',
+            message: zh ? '下次启动可重试导入。' : 'You can retry the import on the next launch.',
+            buttons: [zh ? '继续启动' : 'Continue starting'],
+          }).catch(() => {})
         }
       }
     }

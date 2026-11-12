@@ -57,13 +57,60 @@ describe('explicit enterprise import', () => {
     writeFileSync(join(target, '.credentials.yaml'), 'fixture credential')
     expect(planEnterpriseWorkspaceImport(user, target)?.count).toBe(1)
     expect(readFileSync(workspaceFile(target), 'utf8')).toBe(targetContent)
-    await expect(importEnterpriseWorkspaces(user, target)).resolves.toBe(1)
+    await importEnterpriseWorkspaces(user, target)
     const imported = JSON.parse(readFileSync(workspaceFile(target), 'utf8'))
     expect(imported.global.workspaceIds).toHaveLength(2)
     expect(imported.tables.workspaces.shared).toEqual(shared)
     expect(imported.tables.workspaces[imported.global.workspaceIds[1]]).toEqual({ ...legacy, sessionIds: [] })
     expect(readFileSync(workspaceFile(source), 'utf8')).toBe(sourceContent)
     expect(readFileSync(join(target, '.credentials.yaml'), 'utf8')).toBe('fixture credential')
+    expect(planEnterpriseWorkspaceImport(user, target)).toBeUndefined()
+  })
+
+  it('backfills session history and attachments after a projects-only import', async () => {
+    const user = fixture(), source = join(user, '.dsh'), target = join(user, '.8hcdsh')
+    const workspaceFile = (home: string) => join(home, 'storages', 'workspace.json')
+    const snapshot = (id: string, title: string, sessionIds: string[], archivedSessionIds: string[], pinnedSessionIds: string[]) => ({
+      unit: { name: 'workspace', version: 2 },
+      global: { initialized: true, workspaceIds: [id], archivedSessionIds, pinnedSessionIds },
+      tables: { workspaces: { [id]: {
+        path: join(user, 'shared'), title, sessionIds, createdAt: '2026-11-12T00:00:00.000Z', updatedAt: '2026-11-12T00:00:00.000Z',
+      } } },
+    })
+    const put = (home: string, path: string[], content: string) => {
+      mkdirSync(join(home, ...path.slice(0, -1)), { recursive: true })
+      writeFileSync(join(home, ...path), content)
+    }
+    const log = (id: string, version = 4) => ['sessions', '--shared--', id, `session.v${version}.jsonl.zstd`]
+    const attachment = ['attachments', 'v1', 'files', '12', 'digest', 'report.pdf']
+    const sourceIndex = JSON.stringify(snapshot('original', 'Old title', ['old', 'common', 'old-pinned', 'missing'], ['old'], ['old-pinned']))
+    const targetIndex = JSON.stringify(snapshot('enterprise', 'Current title', ['common'], [], ['common']))
+    put(source, ['storages', 'workspace.json'], sourceIndex)
+    put(target, ['storages', 'workspace.json'], targetIndex)
+    put(target, ['.8hcdsh-workspaces-imported'], 'old marker')
+    put(source, log('old', 3), 'obsolete generation')
+    put(source, log('old'), 'latest history')
+    put(source, log('old-pinned'), 'already published history')
+    put(target, log('old-pinned'), 'already published history')
+    put(source, log('common'), 'original common history')
+    put(target, log('common'), 'enterprise common history')
+    put(source, log('subagent'), 'referenced history')
+    put(source, attachment, 'attachment bytes')
+    put(source, ['attachments', 'v1', 'tmp', 'upload.tmp'], 'incomplete attachment')
+
+    expect(planEnterpriseWorkspaceImport(user, target)).toMatchObject({ count: 0, sessionCount: 2 })
+    expect(readFileSync(workspaceFile(target), 'utf8')).toBe(targetIndex)
+    await importEnterpriseWorkspaces(user, target)
+    expect(readFileSync(workspaceFile(source), 'utf8')).toBe(sourceIndex)
+    expect(readFileSync(join(target, ...log('old')), 'utf8')).toBe('latest history')
+    expect(readFileSync(join(target, ...log('common')), 'utf8')).toBe('enterprise common history')
+    expect(readFileSync(join(target, ...log('subagent')), 'utf8')).toBe('referenced history')
+    expect(readFileSync(join(target, ...attachment), 'utf8')).toBe('attachment bytes')
+    expect(existsSync(join(target, ...log('old', 3)))).toBe(false)
+    expect(existsSync(join(target, 'attachments', 'v1', 'tmp'))).toBe(false)
+    expect(JSON.parse(readFileSync(workspaceFile(target), 'utf8'))).toEqual(
+      snapshot('enterprise', 'Current title', ['common', 'old', 'old-pinned'], ['old'], ['common', 'old-pinned']),
+    )
     expect(planEnterpriseWorkspaceImport(user, target)).toBeUndefined()
   })
 
