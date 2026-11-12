@@ -16,9 +16,10 @@ import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { resolveDshHome } from '@deepseek-ai/dsh-home-paths'
 import { validDesktopProfileExists } from './desktop-data-directory.ts'
+import { ENTERPRISE_IDENTITY } from './enterprise-identity.ts'
+import { resolveEnterpriseHome } from './enterprise-home.ts'
 import {
   DESKTOP_PRODUCT_IDENTITY,
-  DESKTOP_RELEASE_IDENTITIES,
   type DesktopProductIdentity,
 } from './product-identity.ts'
 
@@ -67,7 +68,12 @@ export function resolveDesktopChannelHome(
     homeInUse = validDesktopProfileExists,
   } = options
   const channelHome = desktopChannelHome(identity, homeDirectory)
-  const legacyHome = desktopChannelHome(DESKTOP_RELEASE_IDENTITIES.stable, homeDirectory)
+  const legacyHome = resolve(join(homeDirectory, '.dsh'))
+  if (identity.appId === ENTERPRISE_IDENTITY.appId) {
+    const homeDir = resolveEnterpriseHome(environment, homeDirectory)
+    const status = environment[ENTERPRISE_IDENTITY.homeEnvironment]?.trim() ? 'explicit' : 'channel'
+    return Object.freeze({ homeDir, channelHome, legacyHome, status })
+  }
   const configured = environment.DSH_HOME
   if (configured !== undefined && configured.trim().length > 0) {
     return Object.freeze({

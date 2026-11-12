@@ -3,6 +3,7 @@
 import { spawn as childSpawn } from 'node:child_process'
 import type { ChildProcess, SpawnOptions } from 'node:child_process'
 import { delimiter, isAbsolute } from 'node:path'
+import { ENTERPRISE_IDENTITY } from './enterprise-identity.ts'
 import { pathToFileURL } from 'node:url'
 import { PNPM_IGNORE_MINIMUM_RELEASE_AGE } from './pnpm-policy.ts'
 import { scrubbedParentEnv } from '@deepseek-ai/dsh-subprocess'
@@ -103,6 +104,7 @@ const MATERIALIZER_ENV_KEYS = [
   'NODE',
   'ELECTRON_RUN_AS_NODE',
   'DSH_HOME',
+  ENTERPRISE_IDENTITY.homeEnvironment,
   'CI',
   'npm_config_runtime',
   'npm_config_target',
@@ -247,6 +249,7 @@ export async function materializeProfile(
     NODE: options.nodeShimPath,
     ELECTRON_RUN_AS_NODE: '1',
     DSH_HOME: options.homeDir,
+    [ENTERPRISE_IDENTITY.homeEnvironment]: options.homeDir,
     CI: 'true',
     npm_config_runtime: 'electron',
     npm_config_target: options.electronVersion,

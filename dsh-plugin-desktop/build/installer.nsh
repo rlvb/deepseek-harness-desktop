@@ -3,6 +3,22 @@
 Var pid
 
 !macro customCheckAppRunning
+  ; The enterprise installer must never overwrite a public or legacy shared installation.
+  IfFileExists "$INSTDIR\DSH Desktop.exe" enterprise_install_conflict 0
+  IfFileExists "$INSTDIR\DSH Desktop Beta.exe" enterprise_install_conflict 0
+  IfFileExists "$INSTDIR\DSH NEXT.exe" enterprise_install_conflict 0
+  Goto enterprise_install_separate
+  enterprise_install_conflict:
+    MessageBox MB_OK|MB_ICONSTOP "8HCDSH requires a separate installation directory. Choose a directory without DSH Desktop, Beta or Next."
+    Quit
+  enterprise_install_separate:
+  ${if} ${isUpdated}
+  ${andIfNot} ${Silent}
+    ; Ensure the installer progress window is visible and focused even when an
+    ; older updater (<= 2.0.18-next) spawned the installer with windowsHide: true.
+    ShowWindow $HWNDPARENT ${SW_SHOW}
+    BringToFront
+  ${endIf}
   !insertmacro IS_POWERSHELL_AVAILABLE
   !insertmacro FIND_PROCESS "${APP_EXECUTABLE_FILENAME}" $R0
   ${if} $R0 != 0
@@ -61,4 +77,45 @@ Var pid
     Goto dsh_installer_wait_for_fallback
 
   dsh_installer_app_stopped:
+!macroend
+
+; Override /S when an older updater (<= 2.0.18-next) launches an in-app update
+; with ['/S', '--updated', '--force-run'], so the new installer still displays
+; the visible extraction progress window.
+!macro customInit
+  !ifndef BUILD_UNINSTALLER
+    ${if} ${isUpdated}
+    ${andIf} ${isForceRun}
+      SetSilent normal
+    ${endIf}
+  !endif
+!macroend
+
+; Skip the install-mode wizard page during in-app updates while preserving
+; the existing per-machine or per-user installation scope, so the installer
+; opens directly to the visible extraction progress window.
+!macro customInstallMode
+  !ifndef BUILD_UNINSTALLER
+    ${if} ${isUpdated}
+      ${if} $hasPerMachineInstallation == "1"
+      ${andIf} $hasPerUserInstallation == "0"
+        StrCpy $isForceMachineInstall "1"
+      ${else}
+        StrCpy $isForceCurrentInstall "1"
+      ${endIf}
+    ${endIf}
+  !endif
+!macroend
+
+; When launched visibly by an in-app update (--updated --force-run), relaunch
+; the updated application and close the installer as soon as extraction finishes
+; without stopping on the Finish wizard page.
+!macro customInstall
+  ${if} ${isUpdated}
+  ${andIf} ${isForceRun}
+  ${andIfNot} ${Silent}
+    HideWindow
+    ${StdUtils.ExecShellAsUser} $0 "$launchLink" "open" "--updated"
+    !insertmacro quitSuccess
+  ${endIf}
 !macroend

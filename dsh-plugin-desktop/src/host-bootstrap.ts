@@ -29,6 +29,8 @@ import { initializeDeveloperLogging, diagnosticRunId } from './developer-logging
 import { installHostDeveloperLogging } from './host-developer-logging.ts'
 import { installAgentErrorLogging } from './agent-error-logging.ts'
 import { LogFileSink } from './log-files.ts'
+import * as desktopOffice from './desktop-office.ts'
+import { resolveDesktopOfficeConfig, type DesktopPrimaryRuntime } from './desktop-office.ts'
 
 function desktopProfileMarketSnapshot(market: DesktopMarketProvider): DesktopMarketSnapshot {
   return Object.freeze({
@@ -58,6 +60,8 @@ export interface DesktopHostOptions {
    */
   desktopProxyOverlay: Readonly<Record<string, string>>
   desktopPnpmBootstrap: DesktopPnpmBootstrap
+  /** Bundled interpreter payload of this CPU; a packaged Host fails without it, a development Host skips Office until `prepare:runtime` ran. */
+  primaryRuntime?: DesktopPrimaryRuntime
   logDirectory: string
   diagnosticRunId?: string
 }
@@ -115,8 +119,22 @@ export async function bootDesktopHost(options: DesktopHostOptions, runtime: Desk
       profilePreferencesStopping = true
       await profilePreferencesWriteTail
     }
+    let effectiveMarket = prepared.market.effective
+    let effectiveAa = prepared.aaEnabled
     const releasePackageResolver = installProfilePackageResolver(prepared.bareModuleBaseUrl)
-    const profileBoot = createDesktopProfileBoot(prepared, desktopPnpmBootstrap)
+    const profileBoot = createDesktopProfileBoot(prepared, desktopPnpmBootstrap, {
+      onManagedBundlesChanged: state => {
+        effectiveMarket = state.effectiveMarket
+        effectiveAa = state.effectiveAa
+        void enqueueProfilePreferencesWrite(current => desktopProfilePreferencesFromSettings(
+          current,
+          current.notifications,
+          state.requestedMarket,
+          state.requestedAa,
+        )).then(() => selectDesktopMarketProvider(marketUserDataDir, state.requestedMarket))
+          .catch(() => {})
+      },
+    })
     const ctx = await boot(
       BIN_NAME,
       prepared.rootConfig,
@@ -151,14 +169,12 @@ export async function bootDesktopHost(options: DesktopHostOptions, runtime: Desk
           openTerminal: () => { runtime.openTerminal() },
           requestRestart: () => runtime.requestRestart(),
         })
-        if (prepared.market.effective === 'community-market') {
-          await hostCtx.plugin(DesktopPluginsService, {
-            profileName: activeProfileName,
-            homeDir,
-            statePath: pluginManagementStatePath,
-            installAnchor: desktopInstallAnchor(),
-          })
-        }
+        await hostCtx.plugin(DesktopPluginsService, {
+          profileName: activeProfileName,
+          homeDir,
+          statePath: pluginManagementStatePath,
+          installAnchor: desktopInstallAnchor(),
+        })
         if (logSink !== undefined) {
           fileExporter = new FileExporter(logSink)
           hostCtx.logger.exporter(fileExporter)
@@ -166,6 +182,14 @@ export async function bootDesktopHost(options: DesktopHostOptions, runtime: Desk
         // Registered before the plugin tree mounts, so no agent can fail unrecorded.
         installAgentErrorLogging(hostCtx)
         installHostDeveloperLogging(hostCtx)
+        // Office skills and the workspace dependency tool need the bundled payload; a packaged Host without it fails here.
+        const office = resolveDesktopOfficeConfig(options.primaryRuntime, homeDir)
+        if (office === undefined) {
+          hostCtx.logger.warn(`${BIN_NAME}: Office skills are unavailable; run yarn prepare:runtime to prepare the primary runtime`)
+        } else {
+          await hostCtx.plugin(desktopOffice, office)
+          hostCtx.logger.info(`${BIN_NAME}: Office skills mounted from ${office.source}`)
+        }
         await hostCtx.plugin(DesktopProfileService, {
           current: {
             name: activeProfileName,
@@ -217,12 +241,12 @@ export async function bootDesktopHost(options: DesktopHostOptions, runtime: Desk
         }, 'dsh-plugin-desktop: pending Desktop settings restart')
         const readMarket = () => desktopMarketSnapshotWithEffective(
           desktopProfileMarketSnapshot(readProfilePreferences().market),
-          prepared.market.effective,
+          effectiveMarket,
         )
         hostCtx.provide('desktopSettingsController', new DesktopSettingsController({
           profiles: hostCtx.desktopProfiles,
           readMarket,
-          readAa: () => ({ requested: readProfilePreferences().aaEnabled === true, effective: prepared.aaEnabled }),
+          readAa: () => ({ requested: readProfilePreferences().aaEnabled === true, effective: effectiveAa }),
           selectAa: async enabled => {
             await enqueueProfilePreferencesWrite(current => desktopProfilePreferencesFromSettings(
               current,
@@ -232,13 +256,17 @@ export async function bootDesktopHost(options: DesktopHostOptions, runtime: Desk
             ))
           },
           readWeb: () => {
+            const port = hostCtx.webServer.port
+            if (port === undefined) {
+              throw new Error('dsh-plugin-desktop: the WebServer has not bound a port')
+            }
             const lan = lanHttps.snapshot()
             const lanOrigins = lan.state === 'ready' && lan.actualPort !== null
               ? desktopLanBrowserUrls(lan.actualPort, lan.addresses)
               : []
             return {
               localUrl: hostCtx.connection.authenticatedUrl(
-                desktopLoopbackBrowserUrl(hostCtx.webServer.port),
+                desktopLoopbackBrowserUrl(port),
               ),
               lanUrls: lanOrigins.map(url => hostCtx.connection.authenticatedUrl(url)),
               lanState: lan.state,
@@ -258,7 +286,7 @@ export async function bootDesktopHost(options: DesktopHostOptions, runtime: Desk
             ))
             return desktopMarketSnapshotWithEffective(
               await selectDesktopMarketProvider(marketUserDataDir, provider),
-              prepared.market.effective,
+              effectiveMarket,
             )
           },
           scheduleRestart: scheduleSettingsRestart,

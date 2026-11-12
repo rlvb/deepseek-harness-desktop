@@ -34,7 +34,8 @@ describe('packaged dsh bootstrap', () => {
     const argv = ['/Applications/DSH Desktop', '/app.asar/lib/desktop-cli.js', '--dump-config']
     const runCli = vi.fn(async () => {})
     const load = vi.fn(async (url: string) => {
-      expect(environment).toEqual({ KEEP: 'value' })
+      expect(environment).toEqual({ KEEP: 'value', DSH_HOME: expect.any(String), H8CDSH_HOME: expect.any(String) })
+      expect((environment as NodeJS.ProcessEnv).DSH_HOME).toBe((environment as NodeJS.ProcessEnv).H8CDSH_HOME)
       expect(argv).toEqual([
         '/Applications/DSH Desktop',
         '/app.asar/lib/desktop-cli.js',
@@ -135,16 +136,16 @@ describe('packaged dsh bootstrap', () => {
     expect(selectedDesktopCliProfile(['--version'])).toBeUndefined()
   })
 
-  it('resolves CLI Profiles through DSH_HOME without allowing path traversal', () => {
+  it('resolves CLI Profiles through H8CDSH_HOME without allowing path traversal', () => {
     const home = join(tmpdir(), 'dsh cli profile home')
-    expect(desktopCliProfileManifestUrl('工作 profile', { DSH_HOME: home })).toBe(
+    expect(desktopCliProfileManifestUrl('工作 profile', { H8CDSH_HOME: home })).toBe(
       pathToFileURL(join(home, 'profiles', '工作 profile', 'package.json')).href,
     )
-    expect(() => desktopCliProfileManifestUrl('../outside', { DSH_HOME: home }))
+    expect(() => desktopCliProfileManifestUrl('../outside', { H8CDSH_HOME: home }))
       .toThrow('invalid profile name')
-    expect(() => desktopCliProfileManifestUrl('nested/profile', { DSH_HOME: home }))
+    expect(() => desktopCliProfileManifestUrl('nested/profile', { H8CDSH_HOME: home }))
       .toThrow('invalid profile name')
-    expect(() => desktopCliProfileManifestUrl('node_modules', { DSH_HOME: home }))
+    expect(() => desktopCliProfileManifestUrl('node_modules', { H8CDSH_HOME: home }))
       .toThrow('invalid profile name')
   })
 

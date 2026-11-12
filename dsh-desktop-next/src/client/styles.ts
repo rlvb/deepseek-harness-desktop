@@ -1,4 +1,4 @@
-/** Native materials and interactions around the official page headers. */
+/** Next-owned surfaces, plus corrections to the official frontend's macOS window drag. */
 const STYLES = `
 .dshNextSafeModeNotice{position:absolute;right:16px;bottom:16px;max-width:300px;padding:12px;border:1px solid var(--dsw-alias-border-l3);border-radius:10px;background:var(--dsw-alias-bg-base);color:var(--dsw-alias-label-primary);font:12px/1.5 system-ui,sans-serif;pointer-events:auto;-webkit-app-region:no-drag}
 .dshNextSafeModeNotice p{margin:5px 0 8px}.dshNextSafeModeNotice button{font:inherit;border:1px solid currentColor;border-radius:5px;padding:4px 8px;background:transparent;color:inherit;cursor:pointer}
@@ -9,47 +9,57 @@ const STYLES = `
 html[data-next-material='off'][data-platform='darwin'] :has(> [data-shell-overlay]) {
   background: var(--dsw-alias-bg-base);
 }
-/* The stable main column owns an invisible caption region. The official page
-   and its title keep their original layout and scroll underneath it. */
-html[data-platform='darwin'] :has(> [data-shell-overlay]) > :has([data-plugin-panel]) {
-  position: relative;
-  isolation: isolate;
+
+/* Keep Settings nav items at their 40x164 geometry and scroll with the official l2 gutter. */
+body [data-shortcut-modal='settings'] > nav {
+  min-height: 0;
 }
-html[data-platform='darwin'] :has(> [data-shell-overlay]) > :has([data-plugin-panel])::before {
+body [data-shortcut-modal='settings'] > nav > :first-child,
+body [data-shortcut-modal='settings'] > nav > :last-child > * {
+  flex: none;
+}
+body [data-shortcut-modal='settings'] > nav > :last-child {
+  flex: 1;
+  min-height: 0;
+  margin-right: -10px;
+  padding-right: calc(10px - var(--dsh-scrollbar-width, 5px));
+  padding-bottom: 12px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+/* Chromium collects app-region boxes without clipping them, in document order, and the last box
+   containing a point decides it. A control scrolled beneath a chrome row therefore subtracts its
+   whole box from the row's drag, which the official frontend leaves unguarded. The scrollers below
+   chrome rows (the transcript, the Plugins page, the workspace list and dock pane bodies) never paint
+   their content over a drag row, so that content declares no region; the reset on each root also stops
+   a region inherited from a pane body. Surfaces that can escape a scroller and the rows pinned inside
+   one keep theirs. The control list is the official interactive no-drag list, whose html-prefixed
+   specificity a scoped rule can only override with !important. */
+@scope (html[data-platform='darwin'] :is([data-conversation-scroll], [data-plugin-body], [role='tree'], :is([data-dockkit-content], [data-dockkit-pane]) > :not(:first-child) > *))
+  to (dialog, [popover], [role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox'], [role='tooltip'], [data-window-drag], [data-plugin-bar]) {
+  :scope,
+  :is(
+    button, a, input, select, textarea, summary, [contenteditable='true'], [tabindex],
+    [role='dialog'], [role='alertdialog'], [role='menu'], [role='listbox'], [role='tooltip'],
+    [role='button'], [role='link'], [role='tab'], [role='menuitem'], [role='menuitemcheckbox'],
+    [role='menuitemradio'], [role='option'], [role='checkbox'], [role='radio'], [role='switch'],
+    [role='slider'], [role='combobox'], [role='textbox']
+  ) {
+    -webkit-app-region: initial !important;
+  }
+}
+
+/* The collapsed Plugins head keeps its resting box but paints only its top part, and the content
+   below that part is visible, so only the painted part drags. */
+html[data-platform='darwin'] [data-plugin-bar][data-natural] [data-window-drag]::after {
   content: '';
   position: absolute;
-  inset: 0 0 auto;
-  height: 52px;
-  z-index: -1;
+  inset: var(--plugin-header-paint-height) 0 0;
   pointer-events: none;
-  user-select: none;
-  -webkit-app-region: drag;
+  -webkit-app-region: no-drag;
 }
-/* The official sidebar toggle stays beside the native traffic lights, outside
-   the centered title's layout and the page's scrolling coordinate system. */
-html[data-platform='darwin'] [data-plugin-sidebar-control] {
-  display: none;
-  position: fixed;
-  top: 12px;
-  left: 88px;
-  width: auto;
-  z-index: 2;
-}
-html[data-platform='darwin'] [data-sidebar-collapsed] [data-plugin-sidebar-control] { display: flex; }
-html[data-platform='darwin'] [data-plugin-sidebar-control] [data-sidebar-header-controls] { padding: 0; margin: 0; }
-/* These controls remain clickable even when scrolled into the caption region. */
-html[data-platform='darwin'] [data-plugin-panel] :is(button, a, input, textarea, select, label, summary, [contenteditable='true'], [role='button'], [role='switch'], [role='radio'], [role='checkbox'], [role='tab'], [role='menuitem'], [role='slider']),
-html[data-platform='darwin'] [data-plugin-sidebar-control] { -webkit-app-region: no-drag; }
-/* dsh 0.1.7 moved its own drag band onto the AppFrame seat and dropped the
-   conversation title row's caption region, so Desktop restates it here. The
-   official rules for the leading/actions/utilities/corner clusters still ship. */
-html[data-platform='darwin'] [data-conversation-title-row] { -webkit-app-region: drag; }
-html[data-platform='darwin'] [data-conversation-title-row] :is(button, a) { -webkit-app-region: no-drag; }
-/* A modal or full-screen right pane owns its own input surface. */
-html:has([aria-modal='true']) [data-conversation-title-row],
-html:has([aria-modal='true']) :has(> [data-shell-overlay]) > :has([data-plugin-panel])::before,
-[data-rightbar-fullscreen] [data-conversation-title-row],
-[data-rightbar-fullscreen]:has(> [data-shell-overlay]) > :has([data-plugin-panel])::before { -webkit-app-region: no-drag; }
 `
 
 export function installWindowStyles(): () => void {

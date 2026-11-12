@@ -1,6 +1,7 @@
-/** Exercise the actual 0.2.1-alpha.2 Host, credentials, Market routes and AA manifest without Electron UI. */
+/** Exercise the actual pinned upstream Host, credentials, Market routes and AA manifest without Electron UI. */
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { delimiter, join } from 'node:path'
@@ -16,10 +17,12 @@ const root = fileURLToPath(new URL('..', import.meta.url))
 const home = mkdtempSync(join(tmpdir(), 'dsh-next-host-'))
 const manager = new NextProfiles(home)
 const executable = process.argv.includes('--electron') ? createRequire(import.meta.url)('electron') : process.execPath
-let restartRequests = 0
+const upstreamVersion = createRequire(import.meta.url)('@deepseek-ai/dsh/package.json').version
 let host
 let runner
 let registry
+/** Every Platform grant the Hosts published to the shell, in order. */
+const platformSessions = []
 const pnpmInvocation = { command: executable, args: ['--expose-internals', bundledPnpmEntry(NEXT_PACKAGE)], env: {
   ELECTRON_RUN_AS_NODE: '1', DSH_DESKTOP_NODE_EXECUTABLE: executable,
   PATH: `${join(root, 'scripts', 'node-bin')}${delimiter}${process.env.PATH ?? ''}`,
@@ -27,7 +30,8 @@ const pnpmInvocation = { command: executable, args: ['--expose-internals', bundl
 async function boot(name) {
   host = new DesktopHostProcess(executable, root, manager.directory(name), undefined,
     { ...process.env, DSH_HOME: home, DSH_TELEMETRY_DISABLED: '1' }, undefined, undefined, undefined,
-    join(root, 'scripts', 'fixtures', 'isolated-user-host.mjs'), () => { restartRequests++ })
+    join(root, 'scripts', 'fixtures', 'isolated-user-host.mjs'), () => {}, undefined, undefined, undefined, undefined,
+    session => { platformSessions.push(session) })
   let timer
   const ready = await Promise.race([
     host.start(), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error('Next Host smoke exceeded 60 seconds')), 60_000) }),
@@ -68,15 +72,34 @@ try {
   let { origin, cookie } = await boot('desktop')
   assert.ok(existsSync(join(home, '.agents-anywhere', 'dsh-bridge-next')),
     'AA must resolve its default shared state inside the smoke user home')
-  const rpc = async (method, args = {}) => {
+  // The real account service drives the embedded Platform page's grant; signed out, it has none to give.
+  for (const started = Date.now(); platformSessions.length === 0 && Date.now() - started < 10_000;) await new Promise(resolve => setTimeout(resolve, 50))
+  assert.ok(platformSessions.length > 0, 'The Host must publish its account Platform grant to the shell')
+  assert.ok(platformSessions.every(session => session === null), 'A signed-out account has no Platform grant')
+  const rpc = async (method, args = {}, namespace = 'pluginManager') => {
     const rpcId = crypto.randomUUID()
-    const response = await fetch(`${origin}/api/pluginManager/${method}`, {
+    const response = await fetch(`${origin}/api/${namespace}/${method}`, {
       method: 'POST', headers: { cookie, origin, 'content-type': 'application/json' },
-      body: JSON.stringify({ type: 'client-request', rpcId, method: `pluginManager/${method}`, payload: { args } }),
+      body: JSON.stringify({ type: 'client-request', rpcId, method: `${namespace}/${method}`, payload: { args } }),
     })
     const reply = await response.json()
     assert.equal(reply.result.ok, true, JSON.stringify(reply))
     return reply.result.value
+  }
+  if (host.dragResources !== undefined) {
+    // Native file drags borrow a Session's workspace file only after the real Host authorizes it over its IPC channel.
+    const { sessionFileAddress } = await import('@deepseek-ai/dsh-util-workspace-path')
+    const workspace = realpathSync(mkdtempSync(join(home, 'drag-workspace-')))
+    const image = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    writeFileSync(join(workspace, 'drag.png'), image)
+    const { sessionId } = await rpc('create', { request: { cwd: workspace } }, 'session')
+    const lend = address => host.dragResources.resolve(address, AbortSignal.timeout(15_000))
+    assert.deepEqual(await lend(sessionFileAddress(sessionId, 'drag.png')),
+      { path: join(workspace, 'drag.png'), size: image.length, sha256: createHash('sha256').update(image).digest('hex') })
+    assert.equal(await lend(sessionFileAddress(sessionId, '.')), null, 'A directory is not lent')
+    for (const address of [join(workspace, 'drag.png'), sessionFileAddress('missing-session', 'drag.png')]) {
+      await assert.rejects(lend(address), /File drag resource unavailable/, 'The Host answers a refused reference without a path')
+    }
   }
   // The official overview discovers installation-owned bundles from direct
   // dependencies, even when their packages are already present transitively.
@@ -96,17 +119,9 @@ try {
   const retiredSchedule = '@deepseek-ai/dsh-experimental-schedule-bundle'
   assert.equal((await rpc('listBundles')).some(bundle => bundle.name === retiredSchedule), false,
     `Official Plugins overview must not offer the retired ${retiredSchedule}`)
-  for (const enabled of [false, true]) {
-    const row = (await rpc('listPlugins')).find(row => row.moduleName === scheduleModules[0])
-    const result = await rpc('setPluginEnabled', { id: row.entryId, enabled })
-    assert.equal(result.application, 'applied', JSON.stringify(result))
-    await stop()
-    ;({ origin, cookie } = await boot('desktop'))
-    const restarted = (await rpc('listPlugins')).find(row => row.moduleName === scheduleModules[0])
-    assert.equal(restarted?.enabled, enabled, `Schedule switch must survive restart: ${JSON.stringify(restarted)}`)
-    if (enabled) assert.equal(restarted?.fiberPhase, 'active', JSON.stringify(restarted))
-  }
-  console.log('verify-host: Web-composed Schedule switch and restart persistence passed')
+  const scheduleRow = officialRows.find(row => row.moduleName === scheduleModules[0])
+  const disabledSchedule = await rpc('setPluginEnabled', { id: scheduleRow.entryId, enabled: false })
+  assert.equal(disabledSchedule.application, 'applied', JSON.stringify(disabledSchedule))
   const availableBundles = await rpc('listBundles')
   // dsh 0.1.7 deleted `-web-profile` and merged its `ui-agent-team` row into `-profile`.
   for (const [name, rowIds] of [
@@ -119,6 +134,43 @@ try {
     assert.equal(bundle.removable, false)
     assert.equal(bundle.error, undefined)
     for (const rowId of rowIds) assert.ok(bundle.rows.some(row => row.rowId === rowId), JSON.stringify(bundle))
+  }
+  // Official packages the installation declares among its optional bundles (Beta's OAR subagents) start switched
+  // off, and switching one on starts every row its patch inserts.
+  const installation = JSON.parse(readFileSync(NEXT_PACKAGE, 'utf8'))
+  for (const name of installation.dsh.optionalBundles.filter(name => name.startsWith('@deepseek-ai/'))) {
+    const bundle = (await rpc('listBundles')).find(row => row.name === name)
+    assert.ok(bundle?.official && bundle.optional && !bundle.enabled && bundle.rows.length > 0, JSON.stringify(bundle))
+    assert.equal(bundle.error, undefined, JSON.stringify(bundle))
+    const enabled = await rpc('setBundleEnabled', { name, enabled: true })
+    assert.equal(enabled.application, 'applied', JSON.stringify(enabled))
+    const plugins = await rpc('listPlugins')
+    for (const row of (await rpc('listBundles')).find(row => row.name === name).rows) {
+      const plugin = plugins.find(plugin => plugin.entryId !== undefined && plugin.entryId === row.entryId)
+      assert.equal(plugin?.fiberPhase, 'active', `${name} row ${row.rowId}: ${JSON.stringify(plugin)}`)
+    }
+    // Rows with launch choices switch through the configuration editor; the shipped choice leaves no Profile override.
+    const launchPresets = async (body) => {
+      const response = await fetch(`${origin}/api/desktop-next/launch-presets`, body === undefined ? { headers: { cookie, origin } }
+        : { method: 'POST', headers: { cookie, origin, 'content-type': 'application/json' }, body: JSON.stringify(body) })
+      return { status: response.status, body: await response.json() }
+    }
+    const profilePatch = () => readFileSync(join(manager.directory('desktop'), 'cordis.patch.yml'), 'utf8')
+    for (const state of (await launchPresets()).body.rows.filter(state => bundle.rows.some(row => row.rowId === state.row))) {
+      assert.ok(state.active && state.preset !== null, `${name} row ${state.row} must start with its shipped choice: ${JSON.stringify(state)}`)
+      const other = state.choices.find(choice => choice !== state.preset)
+      const switched = await launchPresets({ row: state.row, preset: other })
+      assert.equal(switched.status, 200, JSON.stringify(switched.body))
+      assert.equal(switched.body.rows.find(item => item.row === state.row).preset, other)
+      assert.ok(profilePatch().includes(`id: ${state.row}`), profilePatch())
+      const restored = await launchPresets({ row: state.row, preset: state.preset })
+      assert.equal(restored.body.rows.find(item => item.row === state.row).preset, state.preset, JSON.stringify(restored.body))
+      assert.ok(!profilePatch().includes(`id: ${state.row}`), profilePatch())
+      console.log(`verify-host: ${name} row ${state.row} switched to ${other} and back through the configuration editor`)
+    }
+    const disabled = await rpc('setBundleEnabled', { name, enabled: false })
+    assert.equal(disabled.application, 'applied', JSON.stringify(disabled))
+    console.log(`verify-host: optional bundle ${name} started its ${String(bundle.rows.length)} rows`)
   }
   const packages = ['dsh-community-market', 'dshmarket', '@agents-anywhere/dsh-bridge-next']
   for (const name of packages) {
@@ -135,6 +187,14 @@ try {
   await rpc('setBundleEnabled', { name: packages[2], enabled: false })
   await stop()
   ;({ origin, cookie } = await boot('desktop'))
+  const restartedSchedule = (await rpc('listPlugins')).find(row => row.moduleName === scheduleModules[0])
+  assert.equal(restartedSchedule?.enabled, false, `Schedule switch must survive restart: ${JSON.stringify(restartedSchedule)}`)
+  const reenabledSchedule = await rpc('setPluginEnabled', { id: restartedSchedule.entryId, enabled: true })
+  assert.equal(reenabledSchedule.application, 'applied', JSON.stringify(reenabledSchedule))
+  const activeSchedule = (await rpc('listPlugins')).find(row => row.moduleName === scheduleModules[0])
+  assert.equal(activeSchedule?.enabled, true, `Schedule switch must re-enable: ${JSON.stringify(activeSchedule)}`)
+  assert.equal(activeSchedule?.fiberPhase, 'active', JSON.stringify(activeSchedule))
+  console.log('verify-host: Web-composed Schedule switch and restart persistence passed')
   assert.deepEqual(manager.features('desktop'), { market: false, remoteControl: false, dshMarket: true })
   assert.equal((await rpc('listPlugins')).some(row => row.moduleName === packages[2] && row.enabled), false)
   await rpc('setBundleEnabled', { name: packages[2], enabled: true })
@@ -159,7 +219,7 @@ try {
   assert.equal(state.status, 200, await state.clone().text())
   const stateBody = await state.json()
   assert.ok(Array.isArray(stateBody.sources))
-  assert.deepEqual(stateBody.desktopActions, { openTerminal: ['darwin', 'win32'].includes(process.platform), requestRestart: true })
+  assert.deepEqual(stateBody.desktopActions, { openTerminal: ['darwin', 'win32'].includes(process.platform) })
   const nativeToken = 'fixture-native-request'
   const call = async (path, body, expected = 200) => {
     // Match the native session marker, including an absent Origin header.
@@ -202,7 +262,11 @@ try {
   assert.equal(selected.sources.find(item => item.sourceRecordId === source.sourceRecordId)?.enabled, true)
   const deleted = await call('sources', { action: 'remove', sourceRecordId: source.sourceRecordId })
   assert.equal(deleted.sources.some(item => item.sourceRecordId === source.sourceRecordId), false)
-  assert.ok((await call('installations')).installations.some(item => item.packageName === 'fixture-next-plugin' && item.action === 'uninstall'))
+  const marketInventory = (await call('installations')).installations
+  const fixtureInstallation = marketInventory.find(item => item.packageName === 'fixture-next-plugin')
+  assert.ok(fixtureInstallation?.enabled && fixtureInstallation.toggleable && fixtureInstallation.removable, JSON.stringify(fixtureInstallation))
+  // Official plugins and Desktop's own bundles belong to the official Plugins page; the Market lists community plugins only.
+  assert.deepEqual(marketInventory.filter(item => item.packageName !== 'fixture-next-plugin'), [], JSON.stringify(marketInventory))
   // This invalid mutation must reach the existing schema gate, with no installation or external requests.
   const mutation = await fetch(`${origin}/api/community-market/operations/preview`, {
     method: 'POST', headers: { cookie, origin, 'content-type': 'application/json' }, body: '{}',
@@ -213,15 +277,23 @@ try {
   })
   assert.equal(crossOrigin.status, 403)
   await crossOrigin.body?.cancel()
-  const preview = await call('operations/preview', { action: 'uninstall', bundleId: 'fixture-next-plugin' })
+  // Market toggles and removals run through the official manager and apply live; no restart request follows.
+  const disabledByMarket = await call('installations/enabled', { packageName: 'fixture-next-plugin', enabled: false })
+  assert.equal(disabledByMarket.application, 'applied', JSON.stringify(disabledByMarket))
+  assert.equal((await rpc('listBundles')).find(row => row.name === 'fixture-next-plugin')?.enabled, false)
+  assert.equal((await call('installations')).installations.find(item => item.packageName === 'fixture-next-plugin')?.enabled, false)
+  const enabledByMarket = await call('installations/enabled', { packageName: 'fixture-next-plugin', enabled: true })
+  assert.equal(enabledByMarket.application, 'applied', JSON.stringify(enabledByMarket))
+  await call('installations/enabled', { packageName: 'dsh-community-market', enabled: false }, 400)
+  await call('operations/preview', { action: 'uninstall', bundleId: 'fixture-next-plugin' }, 400)
+  const preview = await call('operations/preview', { action: 'uninstall', packageName: 'fixture-next-plugin' })
+  assert.equal(preview.packageName, 'fixture-next-plugin')
   const removed = await call('operations/execute', { previewId: preview.previewId })
   assert.equal(removed.packageName, 'fixture-next-plugin')
-  assert.equal((await call('installations')).installations.length, 0)
-  await call('desktop/request-restart', { restartToken: removed.restartToken })
-  await call('desktop/request-restart', { restartToken: removed.restartToken }, 410)
-  // Await the private IPC event without asking the smoke to launch an Electron window.
-  for (let attempts = 0; restartRequests === 0 && attempts < 50; attempts++) await new Promise(resolve => setTimeout(resolve, 10))
-  assert.equal(restartRequests, 1)
+  assert.equal(removed.application, 'applied', JSON.stringify(removed))
+  assert.equal(removed.restartToken, undefined)
+  assert.equal((await call('installations')).installations.some(item => item.packageName === 'fixture-next-plugin'), false)
+  assert.equal((await rpc('listBundles')).some(row => row.name === 'fixture-next-plugin' && row.installed), false)
   const page = await fetch(`${origin}/`, { headers: { cookie } })
   assert.equal(page.status, 200)
   const html = await page.text()
@@ -302,6 +374,16 @@ try {
   assert.equal(switchedState.status, 200)
   await switchedState.body?.cancel()
   await stop()
+  // The official Computer Use bundle mounts a computer-use registry of its own; Computer Use (Next)
+  // keeps its registry in a separate realm, so both start.
+  manager.create('computer-use-registries')
+  writeFileSync(join(manager.directory('computer-use-registries'), 'cordis.patch.yml'),
+    "- insert:\n    - id: official-computer-use-registry\n      name: '@deepseek-ai/dsh-computer-use'\n")
+  ;({ origin, cookie } = await boot('computer-use-registries'))
+  const registries = (await rpc('listPlugins')).filter(row => row.moduleName === '@deepseek-ai/dsh-computer-use')
+  assert.equal(registries.length, 2, JSON.stringify(registries))
+  for (const row of registries) assert.equal(row.fiberPhase, 'active', JSON.stringify(row))
+  await stop()
   if (process.argv.includes('--computer-use')) {
     manager.create('computer-use')
     manager.finishOnboarding('computer-use', { features: { remoteControl: false, market: false }, computerUse: true })
@@ -328,7 +410,7 @@ try {
     await stop()
     console.log('Onboarding Cua native provider activation and teardown passed without capturing screens, sending input or prompting for OS permissions.')
   }
-  console.log(`Next Host smoke passed (${process.argv.includes('--electron') ? 'Electron Node mode' : 'Node'}): authenticated 0.2.1-alpha.2 Web, exclusive market selection and independent AA persisted, official row toggles, dshmarket offline install and cross-market removal, official install/remove with a freshly published locked dependency, native dshmarket update origin gate, graceful shutdown, recovery boot and profile switch.`)
+  console.log(`Next Host smoke passed (${process.argv.includes('--electron') ? 'Electron Node mode' : 'Node'}): authenticated ${upstreamVersion} Web, exclusive market selection and independent AA persisted, official row toggles, dshmarket offline install and cross-market toggle and removal through the official manager, official install/remove with a freshly published locked dependency, native dshmarket update origin gate, graceful shutdown, recovery boot, profile switch and a second computer-use registry beside Computer Use (Next).`)
 } finally {
   await runner?.dispose()
   await host?.stop()

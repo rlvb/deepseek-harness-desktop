@@ -1,24 +1,24 @@
 {
   "repository": "https://github.com/anywhere-labs/Agents-Anywhere.git",
   "branch": "main",
-  "commit": "0cf7f57dc5bc426628902d061ff4e37ba3304c55",
+  "commit": "c1883dad3ff4308092b38d2b52b6d5de6c35020b",
   "packageDirectory": "dsh-bridge-next",
   "sourceVersion": "2.1.0",
-  "desktopVersion": "2.1.0-desktop.c0cf7f57dc5bc.r49b34c10",
-  "artifact": "agents-anywhere-dsh-bridge-next-2.1.0-desktop.c0cf7f57dc5bc.r49b34c10.tgz",
-  "sha256": "952a8ab6de0210a8ff395e40df5c1cbc0d590f274022a128abf314cc76404fab",
+  "desktopVersion": "2.1.0-desktop.cc1883dad3ff4.r5dbd817f",
+  "artifact": "agents-anywhere-dsh-bridge-next-2.1.0-desktop.cc1883dad3ff4.r5dbd817f.tgz",
+  "sha256": "08129e62b4560ac5f45904917a9a9e9af0a085c494b50a06799740e095bcf35f",
   "runtimePeers": {
-    "@deepseek-ai/dsh-typert-protocol": "0.2.0-rc.2 || 0.2.1-alpha.2",
-    "@deepseek-ai/dsh-llm": "0.2.0-rc.2 || 0.2.1-alpha.2",
-    "@deepseek-ai/dsh-session": "0.2.0-rc.2 || 0.2.1-alpha.2"
+    "@deepseek-ai/dsh-typert-protocol": "0.2.1-rc.3 || 0.2.2-rc.1",
+    "@deepseek-ai/dsh-llm": "0.2.1-rc.3 || 0.2.2-rc.1",
+    "@deepseek-ai/dsh-session": "0.2.1-rc.3 || 0.2.2-rc.1"
   },
   "manifestChanges": [
-    "version set to 2.1.0-desktop.c0cf7f57dc5bc.r49b34c10",
+    "version set to 2.1.0-desktop.cc1883dad3ff4.r5dbd817f",
     "release staging removes prepack/postpack hooks; build, typecheck and check:build run explicitly",
     "release staging pins the AA build-time DSH type graph to the source devDependencies",
-    "@deepseek-ai/dsh-typert-protocol peer accepts 0.2.0-rc.2 || 0.2.1-alpha.2",
-    "@deepseek-ai/dsh-llm peer accepts 0.2.0-rc.2 || 0.2.1-alpha.2",
-    "@deepseek-ai/dsh-session peer accepts 0.2.0-rc.2 || 0.2.1-alpha.2"
+    "@deepseek-ai/dsh-typert-protocol peer accepts 0.2.1-rc.3 || 0.2.2-rc.1",
+    "@deepseek-ai/dsh-llm peer accepts 0.2.1-rc.3 || 0.2.2-rc.1",
+    "@deepseek-ai/dsh-session peer accepts 0.2.1-rc.3 || 0.2.2-rc.1"
   ],
   "sourceChanges": []
 }

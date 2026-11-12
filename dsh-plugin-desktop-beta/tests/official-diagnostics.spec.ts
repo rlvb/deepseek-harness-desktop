@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { readPluginInventory } from '@deepseek-ai/dsh-host-plugin-inventory'
-import { recordOfficialInspector, recordOfficialPluginInventory } from '../src/official-diagnostics.ts'
+import { recordOfficialInspector, recordOfficialPluginInventory } from '../src/host/official-diagnostics.ts'
 
 vi.mock('@deepseek-ai/dsh-host-plugin-inventory', () => ({ readPluginInventory: vi.fn() }))
 beforeEach(() => vi.resetAllMocks())

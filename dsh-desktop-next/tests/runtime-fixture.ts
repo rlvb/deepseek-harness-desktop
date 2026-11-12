@@ -1,6 +1,6 @@
 /** Temporary materialized payloads for Next descriptor and file policy tests. */
 
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { DESKTOP_RUNTIME_FILE, physicalPayload, sealPayload, type DesktopRuntimeDescriptor, type NextRelease, type NextRuntimeTarget } from '../src/runtime-tree.ts'
 
@@ -21,7 +21,7 @@ export function writePackage(modules: string, name: string, fields: Record<strin
 }
 
 /** Release facts every fixture payload declares. */
-export const FIXTURE_RELEASE: NextRelease = { schemaVersion: 1, version: '2.0.0-next', dshVersion: '1.0.0', electronVersion: '44.0.0', pnpmVersion: '11.8.0' }
+export const FIXTURE_RELEASE: NextRelease = { schemaVersion: 1, version: '2.0.0-next', dshVersion: '1.0.0', electronVersion: '44.0.0', pnpmVersion: '11.28.5' }
 
 /** Target every fixture payload declares. */
 export const FIXTURE_TARGET: NextRuntimeTarget = { platform: process.platform, archs: [process.arch] }
@@ -43,6 +43,30 @@ export function writeApplication(root: string, release = FIXTURE_RELEASE): void 
   writeFileSync(join(root, 'lib', 'main.js'), 'export {}\n')
   writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'dsh-desktop-next', version: release.version, type: 'module',
     dependencies: Object.fromEntries(FIXTURE_SHARED.map(name => [name, '*'])) }) + '\n')
+}
+
+/**
+ * Add what a complete Next payload needs beyond {@link writeApplication}: the shell files the
+ * Host and shell open by name, the official frontend, the pnpm entry and the icon assets.
+ * @param root - Application directory written by {@link writeApplication}.
+ */
+export function completeApplication(root: string): void {
+  for (const path of ['lib/host.js', 'lib/client.js', 'lib/preload-app.cjs', 'lib/preload-shell.cjs', 'lib/preload-platform-account.cjs', 'lib/native-ui/index.html',
+    'cordis.patch.yml', 'host.cordis.patch.yml', 'scripts/node-bin/node', 'scripts/node-bin/node.cmd',
+    'assets/tray-iconTemplate.png', 'assets/tray-icon-blue.png', 'build/app-icon.ico', 'build/app-icon.png', 'build/app-icon-mac.png']) {
+    mkdirSync(join(root, path, '..'), { recursive: true })
+    writeFileSync(join(root, path), `payload:${path}\n`)
+  }
+  if (process.platform !== 'win32') chmodSync(join(root, 'scripts', 'node-bin', 'node'), 0o755)
+  const manifest = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')) as { dependencies: Record<string, string> }
+  manifest.dependencies['@deepseek-ai/dsh-web-frontend'] = '*'
+  writeFileSync(join(root, 'package.json'), JSON.stringify(manifest) + '\n')
+  const modules = join(root, 'node_modules')
+  const frontend = writePackage(modules, '@deepseek-ai/dsh-web-frontend')
+  mkdirSync(join(frontend, 'dist'))
+  writeFileSync(join(frontend, 'dist', 'index.html'), '<html></html>')
+  mkdirSync(join(modules, 'pnpm', 'bin'), { recursive: true })
+  writeFileSync(join(modules, 'pnpm', 'bin', 'pnpm.mjs'), 'export {}\n')
 }
 
 /**

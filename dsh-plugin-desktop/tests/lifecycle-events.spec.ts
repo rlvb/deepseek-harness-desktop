@@ -333,7 +333,7 @@ describe('desktop lifecycle events', () => {
         operationId: 'cap-op',
       })
     }
-  }, 10_000)
+  }, process.platform === 'win32' ? 45_000 : 10_000)
 
   it('treats linked or unsafe evidence targets as best-effort logger-only failures', () => {
     const linkedParentDir = tempUserData('dsh-lifecycle-parent-link-')

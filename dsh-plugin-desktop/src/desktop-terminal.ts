@@ -14,6 +14,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { basename, dirname, join, win32 } from 'node:path'
 import { assertDesktopProfileName } from './profile-manager.ts'
 import { PNPM_IGNORE_MINIMUM_RELEASE_AGE } from './pnpm-policy.ts'
+import { ENTERPRISE_IDENTITY } from './enterprise-identity.ts'
 
 const RUN_AS_NODE = 'ELECTRON_RUN_AS_NODE'
 const DEFAULT_PROFILE = 'DSH_DESKTOP_DEFAULT_PROFILE'
@@ -239,6 +240,8 @@ function macDshShim(options: DesktopTerminalOptions): string {
   return [
     '#!/bin/sh',
     [
+      `${DSH_HOME}=${quoteSh(options.homeDir)}`,
+      `${ENTERPRISE_IDENTITY.homeEnvironment}=${quoteSh(options.homeDir)}`,
       `${DEFAULT_PROFILE}=${quoteSh(options.profileName)}`,
       `${RUN_AS_NODE}=1`,
       `exec ${quoteSh(options.appExecutable)} --expose-internals ${quoteSh(options.dshBootstrapPath)} "$@"`,
@@ -298,6 +301,7 @@ function macZshRc(options: DesktopTerminalOptions, shimDir: string): string {
     'fi',
     `unset ${RUN_AS_NODE}`,
     `export ${DSH_HOME}=${quoteSh(options.homeDir)}`,
+    `export ${ENTERPRISE_IDENTITY.homeEnvironment}=${quoteSh(options.homeDir)}`,
     'typeset -U path',
     `path=(${quoteSh(shimDir)} $path)`,
     'export PATH',
@@ -314,6 +318,7 @@ function macBashRc(options: DesktopTerminalOptions, shimDir: string): string {
     'fi',
     `unset ${RUN_AS_NODE}`,
     `export ${DSH_HOME}=${quoteSh(options.homeDir)}`,
+    `export ${ENTERPRISE_IDENTITY.homeEnvironment}=${quoteSh(options.homeDir)}`,
     'case ":${PATH:-}:" in',
     `  *:${quoteSh(shimDir)}:*) ;;`,
     `  *) export PATH=${quoteSh(shimDir)}:"\${PATH:-}" ;;`,
@@ -337,6 +342,7 @@ function macWelcome(
     '#!/bin/sh',
     `unset ${RUN_AS_NODE}`,
     `export ${DSH_HOME}=${quoteSh(options.homeDir)}`,
+    `export ${ENTERPRISE_IDENTITY.homeEnvironment}=${quoteSh(options.homeDir)}`,
     `export PATH=${quoteSh(shimDir)}:"\${PATH:-}"`,
     `cd ${quoteSh(options.profileDir)}`,
     "printf '\\033[2J\\033[3J\\033[H'",
@@ -505,6 +511,7 @@ function terminalEnvironment(options: DesktopTerminalOptions, files: DesktopTerm
     ? files.shimDir
     : `${files.shimDir}${delimiter}${inheritedPath}`
   env[DSH_HOME] = options.homeDir
+  env[ENTERPRISE_IDENTITY.homeEnvironment] = options.homeDir
   if (options.platform === 'win32') {
     env[DEFAULT_PROFILE] = options.profileName
     env[WINDOWS_APP_EXECUTABLE] = options.appExecutable

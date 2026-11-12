@@ -1,0 +1,17 @@
+diff --git a/lib/index.js b/lib/index.js
+--- a/lib/index.js
++++ b/lib/index.js
+@@ -714,1 +714,7 @@
+ 		this.owner = ctx;
++		ctx.inject(["webServer"], (webCtx) => {
++			webCtx.effect(() => {
++				this.webServer = webCtx.webServer;
++				return () => { this.webServer = void 0; };
++			}, "client-connection: WebServer capability");
++		});
+@@ -871,1 +877,4 @@
+-		return owner.effect(() => owner.webServer.register(route), `client-connection: ${channel} rpc channel`);
++		return owner.effect(() => {
++			if (this.webServer === void 0) throw new Error("connection: RPC channel requires WebServer");
++			return this.webServer.register(route);
++		}, `client-connection: ${channel} rpc channel`);

@@ -53,6 +53,9 @@ const IMMUTABLE_BUNDLES = new Set([
   'dsh-sub2api',
   '@xmanrui/dsh-im',
   'dsh-search-plugin',
+  'dshmarket',
+  '@agents-anywhere/dsh-bridge-next',
+
 ])
 
 /** One direct bundle declared by the active profile. */

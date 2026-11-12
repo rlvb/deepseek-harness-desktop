@@ -181,6 +181,7 @@ describe('desktop pnpm execution service', () => {
         NODE: bootstrap().nodeShimPath,
         ELECTRON_RUN_AS_NODE: '1',
         DSH_HOME: bootstrap().homeDir,
+        H8CDSH_HOME: bootstrap().homeDir,
         CI: 'true',
         npm_config_runtime: 'electron',
         npm_config_target: '43.4.0',

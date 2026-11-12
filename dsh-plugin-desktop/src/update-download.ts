@@ -4,11 +4,13 @@ import { createHash, randomUUID, timingSafeEqual } from 'node:crypto'
 import { chmod, lstat, mkdir, open, readFile, rename, unlink } from 'node:fs/promises'
 import { basename, dirname, extname, isAbsolute, join, resolve } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
+import { ENTERPRISE_IDENTITY } from './enterprise-identity.ts'
 import {
   compareSemVerVersions,
   DESKTOP_RELEASE_CHANNEL_HEADER,
   parseSemVer,
   parseCanonicalChannelVersion,
+  parseCanonicalUpdateVersion,
   type DesktopReleaseChannel,
 } from './update-checker.ts'
 
@@ -219,7 +221,7 @@ export function desktopUpdateFilename(
   validatedVersion(version, channel)
   const extension = platform === 'darwin' ? 'dmg' : 'exe'
   const platformName = platform === 'darwin' ? 'mac' : 'windows'
-  const product = channel === 'next' ? 'DSH-NEXT' : channel === 'beta' ? 'DSH-Desktop-Beta' : 'DSH-Desktop'
+  const product = channel === 'stable' ? ENTERPRISE_IDENTITY.artifactPrefix : channel === 'beta' ? 'DSH-Desktop-Beta' : 'DSH-NEXT'
   return `${product}-${version}-${platformName}.${extension}`
 }
 
@@ -297,7 +299,7 @@ function validatedPlatform(platform: DesktopDownloadPlatform): DesktopDownloadPl
 }
 
 function validatedVersion(version: string, channel: DesktopReleaseChannel = 'stable'): string {
-  if (parseCanonicalChannelVersion(version, channel) === null) {
+  if (parseCanonicalUpdateVersion(version, channel) === null) {
     throw new UpdateDownloadError('invalid-options', `The update version must match the ${channel} channel.`)
   }
   return version

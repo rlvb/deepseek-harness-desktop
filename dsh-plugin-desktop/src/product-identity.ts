@@ -1,11 +1,13 @@
-/** Stable and Beta identities used to locate each edition's private app data. */
+import { ENTERPRISE_IDENTITY } from './enterprise-identity.ts'
+
+/** Enterprise Stable and upstream Beta keep separate application identities. */
 export const DESKTOP_RELEASE_IDENTITIES = Object.freeze({
   stable: Object.freeze({
     releaseChannel: 'stable' as const,
     packageName: 'dsh-plugin-desktop',
-    productName: 'DSH Desktop',
-    appId: 'ai.deepseek.dsh.desktop',
-    homeDirectoryName: '.dsh',
+    productName: ENTERPRISE_IDENTITY.productName,
+    appId: ENTERPRISE_IDENTITY.appId,
+    homeDirectoryName: ENTERPRISE_IDENTITY.homeDirectoryName,
   }),
   beta: Object.freeze({
     releaseChannel: 'beta' as const,

@@ -169,7 +169,7 @@ async function startMarketServer(
   const { port } = server.address() as AddressInfo
   const ctx = {
     webServer: {
-      port,
+      port: undefined as number | undefined,
       register: (route: { readonly path: string; readonly handler: RouteHandler }) => {
         routes.set(route.path, route.handler)
         return () => { routes.delete(route.path) }
@@ -186,6 +186,8 @@ async function startMarketServer(
     undefined,
     internalKey === undefined ? undefined : { get: () => ({ readOpenAiGroupKey: () => internalKey }) },
   )
+  // The real WebServer binds after plugin route registration; guards must read its live port.
+  Object.assign(ctx.webServer, { port })
   return {
     baseUrl: `http://127.0.0.1:${String(port)}`,
     close: async () => {

@@ -16,6 +16,7 @@ import { dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:p
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
 import { listDesktopProfiles } from './profile-manager.ts'
 import { DESKTOP_PACKAGE_NAME } from './product-identity.ts'
+import { assertEnterpriseHomeIsolated } from './enterprise-home.ts'
 
 const STATE_VERSION = 1
 const STATE_ROOT_DIRECTORY = 'data-directory'
@@ -232,6 +233,7 @@ export function resolveDesktopDataDirectory(
   fallbackSource: Exclude<DesktopDataDirectorySource, 'desktop'>,
 ): DesktopDataDirectoryLocation {
   const state = readDesktopDataDirectoryState(userDataDir)
+  assertEnterpriseHomeIsolated(state?.activeHome ?? fallbackHome)
   if (state === undefined) {
     return Object.freeze({
       homeDir: canonicalPath(fallbackHome, 'fallback DSH home'),
@@ -284,6 +286,9 @@ function resolvedTargetPaths(
       'path-conflict',
       'the new data directory must be separate from the current data directory and filesystem root',
     )
+  }
+  try { assertEnterpriseHomeIsolated(target) } catch (cause) {
+    throw new DesktopDataDirectoryError('path-conflict', cause instanceof Error ? cause.message : String(cause))
   }
   return { source, target }
 }

@@ -38,6 +38,9 @@ describe('community market launcher', () => {
       useSessionStatus: (() => undefined) as MarketLauncherProps['useSessionStatus'],
       useSessionRetainInfo: (() => undefined) as MarketLauncherProps['useSessionRetainInfo'],
       useWorkspaces: (() => undefined) as MarketLauncherProps['useWorkspaces'],
+      useRemoteAccess: () => true,
+      useSessionAccess: () => true,
+      useWorkspaceAccess: () => true,
       usePanelInfo: (select => select({ activePanelId: null })) as MarketLauncherProps['usePanelInfo'],
     } satisfies MarketLauncherProps
 
@@ -71,6 +74,9 @@ describe('community market launcher', () => {
       useSessionStatus: (() => undefined) as MarketLauncherProps['useSessionStatus'],
       useSessionRetainInfo: (() => undefined) as MarketLauncherProps['useSessionRetainInfo'],
       useWorkspaces: (() => undefined) as MarketLauncherProps['useWorkspaces'],
+      useRemoteAccess: () => true,
+      useSessionAccess: () => true,
+      useWorkspaceAccess: () => true,
       usePanelInfo: (select => select({ activePanelId: null })) as MarketLauncherProps['usePanelInfo'],
     } satisfies MarketLauncherProps
 

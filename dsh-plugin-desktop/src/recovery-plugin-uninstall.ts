@@ -2,6 +2,7 @@
 
 import { execFile } from 'node:child_process'
 import { isAbsolute } from 'node:path'
+import { ENTERPRISE_IDENTITY } from './enterprise-identity.ts'
 import { assertDesktopProfileName } from './profile-manager.ts'
 import { PNPM_IGNORE_MINIMUM_RELEASE_AGE } from './pnpm-policy.ts'
 
@@ -93,6 +94,7 @@ export function recoveryPluginEnvironment(
   environment.NODE = options.nodeShimPath
   environment.ELECTRON_RUN_AS_NODE = '1'
   environment.DSH_HOME = options.homeDir
+  environment[ENTERPRISE_IDENTITY.homeEnvironment] = options.homeDir
   environment.CI = 'true'
   environment.npm_config_runtime = 'electron'
   environment.npm_config_target = options.electronVersion

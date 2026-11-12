@@ -684,13 +684,16 @@ function requestContext(req: IncomingMessage, expectedPort: number): MarketReque
   }
 }
 
-function requestAllowed(req: IncomingMessage, expectedPort: number): boolean {
-  return marketRequestAllowed(requestContext(req, expectedPort))
+function requestAllowed(req: IncomingMessage, expectedPort: () => number | undefined): boolean {
+  const port = expectedPort()
+  return port !== undefined && marketRequestAllowed(requestContext(req, port))
 }
 
-function mutationAllowed(req: IncomingMessage, expectedPort: number): boolean {
+function mutationAllowed(req: IncomingMessage, expectedPort: () => number | undefined): boolean {
+  const port = expectedPort()
+  if (port === undefined) return false
   return marketMutationAllowed({
-    ...requestContext(req, expectedPort),
+    ...requestContext(req, port),
   })
 }
 
@@ -1014,7 +1017,7 @@ export function registerMarketRoutes(
   desktopPluginsProvider?: MarketDesktopPluginsProvider,
   internalCredentialsProvider?: MarketInternalCredentialsProvider,
 ): () => void {
-  const expectedPort = ctx.webServer.port
+  const expectedPort = () => ctx.webServer.port
   const generationController = new AbortController()
   const store = new PersistentCatalogSourceStore(state)
   const media = createMarketMediaService({

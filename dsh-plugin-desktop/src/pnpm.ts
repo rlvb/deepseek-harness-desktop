@@ -4,6 +4,7 @@ import { delimiter, isAbsolute } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import type { Readable } from 'node:stream'
 import { Context, Service } from '@deepseek-ai/cordis'
+import { ENTERPRISE_IDENTITY } from './enterprise-identity.ts'
 import type {
   SubprocessHandle,
   SubprocessOutcome,
@@ -216,6 +217,7 @@ class DesktopPnpmService extends Service implements DesktopPnpm {
         NODE: this.bootstrap.nodeShimPath,
         ELECTRON_RUN_AS_NODE: '1',
         DSH_HOME: this.bootstrap.homeDir,
+        [ENTERPRISE_IDENTITY.homeEnvironment]: this.bootstrap.homeDir,
         CI: 'true',
         npm_config_runtime: 'electron',
         npm_config_target: this.bootstrap.electronVersion,

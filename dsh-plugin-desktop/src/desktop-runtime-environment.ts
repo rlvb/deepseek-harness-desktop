@@ -14,6 +14,7 @@ import {
 import { join, win32 as windowsPath } from 'node:path'
 import { PNPM_IGNORE_MINIMUM_RELEASE_AGE } from './pnpm-policy.ts'
 import { assertDesktopProfileName } from './profile-manager.ts'
+import { ENTERPRISE_IDENTITY } from './enterprise-identity.ts'
 
 const RUN_AS_NODE = 'ELECTRON_RUN_AS_NODE'
 const DEFAULT_PROFILE = 'DSH_DESKTOP_DEFAULT_PROFILE'
@@ -458,6 +459,7 @@ function windowsDshShim(options: DesktopDshRuntimeOptions): string {
     `set "${RUN_AS_NODE}=1"`,
     `set "${DEFAULT_PROFILE}=${escapeBatchSetValue(options.profileName)}"`,
     `set "${DSH_HOME}=${escapeBatchSetValue(options.homeDir)}"`,
+    `set "${ENTERPRISE_IDENTITY.homeEnvironment}=${escapeBatchSetValue(options.homeDir)}"`,
     `${quoteBatchWord(options.appExecutable)} --expose-internals ${quoteBatchWord(options.dshBootstrapPath)} %*`,
     ...windowsCodePageEpilogue(),
     '',

@@ -3,18 +3,25 @@
   "activeChannel": "beta",
   "channels": {
     "stable": {
-      "commit": "639ed015397290b3745d163aafe02ffee4aa3f84",
-      "sourceVersion": "0.2.0-rc.2",
-      "runtimePackageVersion": "0.2.0-rc.2",
-      "runtimeSource": "vendor/dsh-runtime/0.2.0-rc.2/manifest.json",
+      "commit": "1f81c047fc48fa190a683e469daa699857e9afe8",
+      "sourceVersion": "0.2.1-rc.3",
+      "runtimePackageVersion": "0.2.1-rc.3",
+      "runtimeSource": "vendor/dsh-runtime/0.2.1-rc.3/manifest.json",
       "package": "dsh-plugin-desktop"
     },
     "beta": {
-      "commit": "d743267388641bc76f17c45ce8b4c231aed1d32c",
-      "sourceVersion": "0.2.1-alpha.2",
-      "runtimePackageVersion": "0.2.1-alpha.2",
-      "runtimeSource": "vendor/dsh-runtime/0.2.1-alpha.2/manifest.json",
+      "commit": "66491b05e3f05ad35bcdd4f6cd7ed26041d9e3db",
+      "sourceVersion": "0.2.2-rc.1",
+      "runtimePackageVersion": "0.2.2-rc.1",
+      "runtimeSource": "vendor/dsh-runtime/0.2.2-rc.1/manifest.json",
       "package": "dsh-plugin-desktop-beta"
+    },
+    "next": {
+      "commit": "66491b05e3f05ad35bcdd4f6cd7ed26041d9e3db",
+      "sourceVersion": "0.2.2-rc.1",
+      "runtimePackageVersion": "0.2.2-rc.1",
+      "runtimeSource": "vendor/dsh-runtime/0.2.2-rc.1/manifest.json",
+      "package": "dsh-desktop-next"
     }
   }
 }

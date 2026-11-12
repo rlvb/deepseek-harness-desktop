@@ -9,28 +9,29 @@ import { DESKTOP_RELEASE_IDENTITIES } from '../src/product-identity.ts'
 
 const stable = DESKTOP_RELEASE_IDENTITIES.stable
 const beta = DESKTOP_RELEASE_IDENTITIES.beta
-const userHome = process.platform === 'win32' ? 'C:\Users\tester' : '/home/tester'
+const userHome = resolve('test-user-home')
 const legacy = resolve(join(userHome, '.dsh'))
+const enterprise = resolve(join(userHome, '.8hcdsh'))
 const betaHome = resolve(join(userHome, '.dsh-beta'))
 const inUse = (...paths: string[]) => (path: string) => paths.includes(path)
 const none = () => false
 
 describe('desktopChannelHome', () => {
   it('gives each release channel a distinct home', () => {
-    expect(desktopChannelHome(stable, userHome)).toBe(legacy)
+    expect(desktopChannelHome(stable, userHome)).toBe(enterprise)
     expect(desktopChannelHome(beta, userHome)).toBe(betaHome)
   })
 })
 
 describe('resolveDesktopChannelHome', () => {
-  it('keeps Stable on the shared home it already owns', () => {
+  it('keeps enterprise Stable separate even when the public home contains data', () => {
     const resolution = resolveDesktopChannelHome({
       identity: stable,
       environment: {},
       homeDirectory: userHome,
       homeInUse: inUse(legacy),
     })
-    expect(resolution.homeDir).toBe(legacy)
+    expect(resolution.homeDir).toBe(enterprise)
     expect(resolution.status).toBe('channel')
     expect(desktopSharedHomeNoticeRequired(resolution, 'default')).toBe(false)
   })

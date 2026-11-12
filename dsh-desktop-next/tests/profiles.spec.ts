@@ -3,10 +3,12 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, expect, it, vi } from 'vitest'
-import { composeEntries, loadOverlayPatches, loadProfileDirectory, OPTIONAL_BUNDLES } from '@deepseek-ai/dsh-app-boot'
-import { AA_PACKAGE, COMMUNITY_MARKET_PACKAGE, DSH_MARKET_PACKAGE, loadNextProfile, NEXT_PACKAGE, NextProfiles, profileName, readNextProfilePatches, WEB_BUNDLES } from '../src/profiles.ts'
+import { composeEntries, getDshRuntimeVersion, loadOverlayPatches, loadProfileDirectory, type ProfilePnpmInvocation } from '@deepseek-ai/dsh-app-boot'
+import { ON_DEMAND_BUNDLES, OPTIONAL_BUNDLES } from '../src/upstream-family.ts'
+import { AA_PACKAGE, COMMUNITY_MARKET_PACKAGE, DSH_MARKET_PACKAGE, loadNextProfile, NEXT_PACKAGE, NextProfiles, OFFICIAL_MARKET_PACKAGE, profileName, readNextProfilePatches, WEB_BUNDLES } from '../src/profiles.ts'
+import { DEFAULT_OFFICIAL_MARKET_INDEX_URL } from '../src/profile-plugin-market.ts'
 import * as privateFiles from '../src/private-files.ts'
-import * as linkProjections from '../../dsh-plugin-desktop-beta/src/link-projections.ts'
+import * as linkProjections from '../../dsh-plugin-desktop/src/link-projections.ts'
 
 const roots: string[] = []
 function profiles() { const home = mkdtempSync(join(tmpdir(), 'dsh-next-profiles-')); roots.push(home); return new NextProfiles(home) }
@@ -111,6 +113,28 @@ it('records onboarding per Profile together with its plugin choices and retains 
   expect(manager.onboardingRequired('desktop')).toBe(false)
 })
 
+it('enables the official custom plugin market bundle and preconfigures the built-in dsh-market index source on onboarding', () => {
+  const manager = profiles()
+  const dir = manager.ensure('desktop')
+  const patchPath = join(dir, 'cordis.patch.yml')
+  writeFileSync(patchPath, `# keep comment\n- id: plugin-market\n  name: '@deepseek-ai/dsh-plugin-market'\n  config:\n    indexes:\n      - https://example.com/custom-index.json\n`)
+  manager.finishOnboarding('desktop', { features: { market: false, officialMarket: true, remoteControl: false }, computerUse: false })
+  expect(manager.features('desktop')).toEqual({ market: false, officialMarket: true, remoteControl: false })
+  const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
+  expect(manifest.dsh.profile.bundles).toContain(OFFICIAL_MARKET_PACKAGE)
+  expect(manifest.dsh.profile.bundles).not.toContain(COMMUNITY_MARKET_PACKAGE)
+  expect(manifest.dsh.profile.bundles).not.toContain(DSH_MARKET_PACKAGE)
+  const saved = readFileSync(patchPath, 'utf8')
+  expect(saved).toContain('# keep comment')
+  const profile = loadNextProfile(dir, manager.home)
+  const rows = composeEntries([...profile.layers.map(layer => layer.patches), profile.patches])
+  expect(rows.find(row => row.id === 'plugin-market')?.config).toEqual({
+    indexes: [DEFAULT_OFFICIAL_MARKET_INDEX_URL, 'https://example.com/custom-index.json'],
+  })
+  manager.finishOnboarding('desktop', { features: { market: false, dshMarket: true, officialMarket: true, remoteControl: false }, computerUse: false })
+  expect(manager.features('desktop')).toEqual({ market: false, dshMarket: true, officialMarket: true, remoteControl: false })
+})
+
 it('skips onboarding without changing current choices, while a recreated Profile starts fresh', () => {
   const manager = profiles()
   const dir = manager.create('work')
@@ -212,12 +236,13 @@ it('refuses a symlinked profile before writing outside Next home', () => {
   symlinkSync(outside.home, join(manager.home, 'profiles', 'escape'), process.platform === 'win32' ? 'junction' : 'dir')
   expect(() => manager.ensure('escape')).toThrow('real directory')
 })
-it('recovers without parsing broken patches or deleting plugin packages and home patches', async () => {
+it('recovers like upstream without parsing broken patches or deleting plugin packages and home patches, then runs Desktop setup again', async () => {
   const manager = profiles()
   const dir = manager.ensure('desktop')
   const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
   manifest.dsh.profile.bundles.push('missing-third-party-plugin')
   manifest.dependencies = { 'missing-third-party-plugin': '1.0.0' }
+  manifest.dsh.desktopNextPlugins = 1
   writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest))
   const broken = ': invalid: [yaml'
   writeFileSync(join(dir, 'cordis.patch.yml'), broken)
@@ -226,13 +251,82 @@ it('recovers without parsing broken patches or deleting plugin packages and home
   writeFileSync(join(dir, 'node_modules', 'missing-third-party-plugin', 'keep'), 'plugin')
   manager.setFeatures('desktop', { remoteControl: true, market: true })
   manager.finishOnboarding('desktop')
+  const original = readFileSync(join(dir, 'package.json'), 'utf8')
   const backup = await manager.recover('desktop')
-  expect(readFileSync(backup!, 'utf8')).toBe(broken)
-  expect(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')).dsh.profile.bundles).toEqual(WEB_BUNDLES)
+  expect(readFileSync(join(backup, 'package.json'), 'utf8')).toBe(original)
+  expect(readFileSync(join(backup, 'cordis.patch.yml'), 'utf8')).toBe(broken)
+  // Upstream's repair moves the patch beside itself; the Profile continues from an empty one.
+  expect(readdirSync(dir).filter(name => name.startsWith('cordis.patch.yml.bak-')).map(name => readFileSync(join(dir, name), 'utf8'))).toEqual([broken])
+  expect(readFileSync(join(dir, 'cordis.patch.yml'), 'utf8')).toBe('[]\n')
+  const repaired = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
+  expect(repaired.dsh.profile.bundles).toEqual(WEB_BUNDLES)
+  expect(repaired.dependencies).toEqual({ 'missing-third-party-plugin': '1.0.0' })
+  expect(repaired.dsh.desktopNextPlugins).toBe(1)
   expect(manager.features('desktop')).toEqual({ remoteControl: false, market: false })
-  expect(manager.onboardingRequired('desktop')).toBe(false)
+  expect(manager.onboardingRequired('desktop')).toBe(true)
   expect(readFileSync(join(dir, 'node_modules', 'missing-third-party-plugin', 'keep'), 'utf8')).toBe('plugin')
   expect(readFileSync(join(manager.home, 'cordis.patch.yml'), 'utf8')).toContain('keep home patch')
+})
+it.each([
+  ['an unreadable manifest', '{ broken JSON', {}],
+  ['a manifest whose dsh section is not an object', JSON.stringify({ name: 'desktop', dependencies: { kept: '1.0.0' }, dsh: 'broken' }), { dependencies: { kept: '1.0.0' } }],
+  ['a missing manifest', undefined, {}],
+])('replaces %s before the upstream repair', async (_case, text, kept) => {
+  const manager = profiles()
+  const dir = manager.ensure('desktop')
+  if (text === undefined) rmSync(join(dir, 'package.json'))
+  else writeFileSync(join(dir, 'package.json'), text)
+  const backup = await manager.recover('desktop')
+  expect(existsSync(join(backup, 'package.json'))).toBe(text !== undefined)
+  expect(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))).toMatchObject({ ...kept, dsh: { profile: { bundles: WEB_BUNDLES } } })
+  expect(manager.selectable('desktop')).toBe(true)
+  expect(manager.onboardingRequired('desktop')).toBe(true)
+})
+it('drops one leading BOM from a configuration read', () => {
+  const path = join(profiles().home, 'configuration.json')
+  writeFileSync(path, '\uFEFF\uFEFF{"value":"a\uFEFFb"}')
+  expect(privateFiles.readPrivateFile(path)).toBe('\uFEFF{"value":"a\uFEFFb"}')
+})
+it('removes a BOM from an opened Profile manifest because the upstream Host read rejects one', () => {
+  const manager = profiles()
+  const dir = manager.ensure('desktop')
+  const path = join(dir, 'package.json')
+  const original = readFileSync(path, 'utf8')
+  writeFileSync(path, `\uFEFF${original}`)
+  manager.ensure('desktop')
+  expect(readFileSync(path, 'utf8')).toBe(original)
+  const removed = lstatSync(path).mtimeMs
+  manager.ensure('desktop')
+  expect(lstatSync(path).mtimeMs).toBe(removed)
+  writeFileSync(path, `\uFEFF${original}`)
+  expect(() => loadNextProfile(dir, manager.home)).not.toThrow()
+  expect(readFileSync(path, 'utf8')).toBe(original)
+})
+it('reads a Profile with a BOM for the selector without rewriting it', () => {
+  const manager = profiles()
+  const path = join(manager.ensure('work'), 'package.json')
+  writeFileSync(path, `\uFEFF${readFileSync(path, 'utf8')}`)
+  expect(manager.selectable('work')).toBe(true)
+  expect(manager.features('work')).toEqual({ remoteControl: false, market: false })
+  expect(readFileSync(path, 'utf8').startsWith('\uFEFF')).toBe(true)
+})
+it('reads a Profile selection with a BOM', () => {
+  const manager = profiles()
+  manager.ensure('work')
+  manager.select('work')
+  const path = join(manager.home, 'desktop-next.json')
+  writeFileSync(path, `\uFEFF${readFileSync(path, 'utf8')}`)
+  expect(new NextProfiles(manager.home).active).toBe('work')
+})
+it('keeps a manifest with a BOM through the upstream repair', async () => {
+  const manager = profiles()
+  const dir = manager.ensure('desktop')
+  const path = join(dir, 'package.json')
+  const manifest = JSON.parse(readFileSync(path, 'utf8'))
+  writeFileSync(path, `\uFEFF${JSON.stringify({ ...manifest, dependencies: { kept: '1.0.0' } })}`)
+  const backup = await manager.recover('desktop')
+  expect(JSON.parse(readFileSync(path, 'utf8'))).toMatchObject({ name: manifest.name, dependencies: { kept: '1.0.0' }, dsh: { profile: { bundles: WEB_BUNDLES } } })
+  expect(JSON.parse(readFileSync(join(backup, 'package.json'), 'utf8')).dependencies).toEqual({ kept: '1.0.0' })
 })
 it.each(['desktop', 'work', 'default'])('offers the Browser in %s without enabling optional bundles or overriding user choices', name => {
   const manager = profiles()
@@ -361,19 +455,17 @@ it('migrates legacy switches once and preserves later official plugin selections
   expect(manager.features('work')).toEqual({ market: false, remoteControl: false })
 })
 
-it('keeps the recovery deselection ledger across a feature change and never reselects from it', () => {
+it('never reselects a disabled dependency across a feature change', () => {
   const manager = profiles()
   const dir = manager.ensure('desktop')
   const file = join(dir, 'package.json')
   const manifest = JSON.parse(readFileSync(file, 'utf8'))
   manifest.dependencies = { 'my-plugin': '1.0.0' }
-  manifest.dsh.desktopNextDeselectedBundles = ['my-plugin']
   writeFileSync(file, JSON.stringify(manifest))
 
   manager.finishOnboarding('desktop', { features: { market: false, dshMarket: true, remoteControl: true }, computerUse: false })
 
   const after = JSON.parse(readFileSync(file, 'utf8'))
-  expect(after.dsh.desktopNextDeselectedBundles).toEqual(['my-plugin'])
   expect(after.dsh.profile.bundles).not.toContain('my-plugin')
   expect(after.dependencies['my-plugin']).toBe('1.0.0')
   expect(after.dsh.profile.bundles).toContain(DSH_MARKET_PACKAGE)
@@ -514,6 +606,105 @@ it('still loads the Profile when the projection sweep fails', () => {
     expect(sweep).toHaveBeenCalledWith(dir)
     expect(stderr).toHaveBeenCalledWith(expect.stringContaining('could not remove dsh 0.1.5 link projections'))
   } finally { sweep.mockRestore(); stderr.mockRestore() }
+})
+
+/**
+ * A pnpm stand-in that records its arguments and, like pnpm's own `remove`, drops the named dependencies.
+ * @param root - directory for the script and its record.
+ * @param failure - pnpm's error output, to fail with instead.
+ * @returns the invocation and the calls it recorded.
+ */
+function fakePnpm(root: string, failure?: string): { invocation: ProfilePnpmInvocation; calls(): { args: string[]; cwd: string }[] } {
+  const script = join(root, 'fake-pnpm.mjs')
+  const record = join(root, 'fake-pnpm.jsonl')
+  writeFileSync(script, [
+    "import { appendFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs'",
+    'const args = process.argv.slice(2)',
+    "appendFileSync(process.env.FAKE_PNPM_RECORD, JSON.stringify({ args, cwd: process.cwd() }) + '\\n')",
+    'if (process.env.FAKE_PNPM_FAILURE) { process.stderr.write(process.env.FAKE_PNPM_FAILURE); process.exit(1) }',
+    "const manifest = JSON.parse(readFileSync('package.json', 'utf8'))",
+    "for (const name of args.slice(args.indexOf('remove') + 1)) { delete manifest.dependencies[name]; rmSync('node_modules/' + name, { recursive: true, force: true }) }",
+    "writeFileSync('package.json', JSON.stringify(manifest, null, 2) + '\\n')",
+  ].join('\n'))
+  return {
+    invocation: { command: process.execPath, args: [script], env: { FAKE_PNPM_RECORD: record, ...failure === undefined ? {} : { FAKE_PNPM_FAILURE: failure } } },
+    calls: () => existsSync(record) ? readFileSync(record, 'utf8').trim().split('\n').map(line => JSON.parse(line) as { args: string[]; cwd: string }) : [],
+  }
+}
+
+/**
+ * Save and select on-demand bundles in a Profile, placing the installed ones as pnpm's hoisted layout does.
+ * @param dir - the Profile directory.
+ * @param saved - the exact version each dependency was saved with.
+ * @param installed - the version of each copy pnpm placed, where it differs from the saved one or the copy is absent.
+ */
+function saveOnDemand(dir: string, saved: Record<string, string>, installed: Record<string, string | undefined> = {}): void {
+  const path = join(dir, 'package.json')
+  const manifest = JSON.parse(readFileSync(path, 'utf8'))
+  manifest.dependencies = { ...manifest.dependencies, ...saved }
+  manifest.dsh.profile.bundles.push(...Object.keys(saved))
+  writeFileSync(path, JSON.stringify(manifest, null, 2))
+  for (const [name, version] of Object.entries(saved)) {
+    const copy = Object.hasOwn(installed, name) ? installed[name] : version
+    if (copy === undefined) continue
+    mkdirSync(join(dir, 'node_modules', name), { recursive: true })
+    writeFileSync(join(dir, 'node_modules', name, 'package.json'), JSON.stringify({ name, version: copy, dsh: { bundle: { patch: './cordis.patch.yml' } } }))
+    writeFileSync(join(dir, 'node_modules', name, 'cordis.patch.yml'), '[]\n')
+  }
+}
+
+it('removes official on-demand bundles installed for another DSH release before resolving the Profile', () => {
+  const manager = profiles()
+  const dir = manager.ensure('desktop')
+  const release = getDshRuntimeVersion()
+  const [claude, codex, computerUse] = ON_DEMAND_BUNDLES as [string, string, string]
+  // Codex pins an older release; Computer Use was saved for one but never placed.
+  saveOnDemand(dir, { [claude]: release, [codex]: '0.2.1-rc.5', [computerUse]: '0.2.2-alpha.3' }, { [computerUse]: undefined })
+  const pnpm = fakePnpm(manager.home)
+  const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+  try {
+    const profile = loadNextProfile(dir, manager.home, NEXT_PACKAGE, pnpm.invocation)
+    expect(pnpm.calls()).toEqual([{ args: ['--config.offline=true', 'remove', codex, computerUse], cwd: realpathSync(dir) }])
+    const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'))
+    expect(manifest.dependencies).toEqual({ [claude]: release })
+    expect(manifest.dsh.profile.bundles).toContain(claude)
+    expect(manifest.dsh.profile.bundles).not.toContain(codex)
+    expect(manifest.dsh.profile.bundles).not.toContain(computerUse)
+    expect(existsSync(join(dir, 'node_modules', codex))).toBe(false)
+    expect(profile.layers.map(layer => layer.packageName)).toContain(claude)
+    expect(profile.layers.map(layer => layer.packageName)).not.toContain(codex)
+    expect(stderr).toHaveBeenCalledWith(expect.stringContaining(`removed ${codex}, ${computerUse} from Profile desktop`))
+  } finally { stderr.mockRestore() }
+})
+
+it('leaves on-demand bundles of this DSH release alone and runs no pnpm', () => {
+  const manager = profiles()
+  const dir = manager.ensure('desktop')
+  const release = getDshRuntimeVersion()
+  const [claude, codex] = ON_DEMAND_BUNDLES as [string, string]
+  // The installed copy decides, whatever version the manifest saved.
+  saveOnDemand(dir, { [claude]: release, [codex]: '0.2.1-rc.5' }, { [codex]: release })
+  const before = readFileSync(join(dir, 'package.json'), 'utf8')
+  const pnpm = fakePnpm(manager.home)
+  loadNextProfile(dir, manager.home, NEXT_PACKAGE, pnpm.invocation)
+  expect(pnpm.calls()).toEqual([])
+  expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(before)
+})
+
+it('still loads the Profile when pnpm cannot remove on-demand bundles of another DSH release', () => {
+  const manager = profiles()
+  const dir = manager.ensure('desktop')
+  const [, codex] = ON_DEMAND_BUNDLES as [string, string]
+  saveOnDemand(dir, { [codex]: '0.2.1-rc.5' })
+  const before = readFileSync(join(dir, 'package.json'), 'utf8')
+  const pnpm = fakePnpm(manager.home, 'ERR_PNPM_FAKE no offline metadata')
+  const stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+  try {
+    expect(loadNextProfile(dir, manager.home, NEXT_PACKAGE, pnpm.invocation).layers.map(layer => layer.packageName)).toContain('dsh-desktop-next')
+    expect(pnpm.calls()).toHaveLength(1)
+    expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(before)
+    expect(stderr).toHaveBeenCalledWith(expect.stringMatching(/could not remove on-demand bundles of another DSH release from Profile desktop: .*ERR_PNPM_FAKE/u))
+  } finally { stderr.mockRestore() }
 })
 
 it('leaves no Profile link into an archived installation and points the AA bridge at its unpacked files', () => {
