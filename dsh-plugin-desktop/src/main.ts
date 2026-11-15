@@ -150,6 +150,7 @@ import {
   configureDesktopOfficialPluginMarket,
   desktopInstallAnchor,
   healDesktopProfileModuleFallback,
+  prepareProfileDependencyMigration,
   prepareDesktopProfile,
   readDesktopOfficialPluginMarketEnabled,
   type SkippedOptionalEntry,
@@ -1345,6 +1346,37 @@ async function start(): Promise<void> {
       },
     }
     await healDesktopProfileModuleFallback(homeDir)
+    const dependencyMigration = prepareProfileDependencyMigration(activeProfileDir, process.platform)
+    if (dependencyMigration.relocatedLocalDependencies > 0) {
+      electronLogger.info(
+        `${BIN_NAME}: relocated ${dependencyMigration.relocatedLocalDependencies} legacy local Profile package reference(s)`,
+      )
+    }
+    if (dependencyMigration.required) {
+      electronLogger.info(`${BIN_NAME}: rebuilding Profile dependencies before resolving its bundles`)
+      try {
+        await materializeProfile({
+          appExecutable: process.execPath,
+          clearEnvironmentPath: pnpmRuntime.clearEnvironmentPath,
+          pnpmBinPath,
+          nodeBinDir: pnpmRuntime.nodeBinDir,
+          nodeShimPath: pnpmRuntime.nodeShimPath,
+          homeDir,
+          profileDir: activeProfileDir,
+          electronVersion,
+          updateLockfile: true,
+        })
+        const verifiedMigration = prepareProfileDependencyMigration(activeProfileDir, process.platform)
+        if (verifiedMigration.required) {
+          throw new Error(`${BIN_NAME}: packaged pnpm did not produce compatible Profile dependency metadata`)
+        }
+      } catch (migrationCause) {
+        const detail = migrationCause instanceof ProfileMaterializationError
+          ? migrationCause.result?.stderr || migrationCause.message
+          : migrationCause instanceof Error ? migrationCause.message : String(migrationCause)
+        throw new Error(`${BIN_NAME}: Profile dependency migration failed: ${maskSecrets(detail)}`)
+      }
+    }
     let prepared = prepareDesktopProfile(
       process.env.DSH_TELEMETRY_DISABLED,
       homeDir,

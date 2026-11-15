@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { isIP } from 'node:net'
-import { dirname, extname, join, resolve } from 'node:path'
+import { basename, dirname, extname, isAbsolute, join, resolve, win32 } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { evaluate, isJsExpr, type EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
 import type { PatchOptions } from '@deepseek-ai/cordis-plugin-include'
@@ -1041,6 +1041,70 @@ function profileDependencyMigrationRequired(
     }
   }
   return workspaceChanged || !modulesCompatible || !lockfileCompatible
+}
+
+/**
+ * Repoint legacy absolute file dependencies at the copy carried inside this
+ * Profile. Enterprise imports intentionally omit node_modules, so pnpm must be
+ * able to rebuild these packages without reaching back into the public DSH
+ * home that was used when the source Profile was installed.
+ */
+function relocateLegacyProfilePackageArchives(profileDir: string): number {
+  const manifestPath = join(profileDir, 'package.json')
+  if (!existsSync(manifestPath)) return 0
+  const manifest = readProfileManifest(BIN_NAME, profileDir) as unknown as Record<string, unknown>
+  const archiveDirectory = join(profileDir, '.dsh-internal-artifacts')
+  const sections = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'] as const
+  let changed = 0
+  const nextManifest = { ...manifest }
+
+  for (const section of sections) {
+    const value = manifest[section]
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) continue
+    const dependencies = { ...(value as Record<string, unknown>) }
+    let sectionChanged = false
+    for (const [packageName, specifier] of Object.entries(dependencies)) {
+      if (typeof specifier !== 'string' || !specifier.startsWith('file:')) continue
+      const legacyPath = specifier.slice('file:'.length)
+      if (!win32.isAbsolute(legacyPath) && !isAbsolute(legacyPath)) continue
+      const pathParts = legacyPath.replaceAll('\\', '/').split('/').filter(Boolean)
+      const dshIndex = pathParts.findIndex(part => part.toLowerCase() === '.dsh')
+      if (dshIndex < 0 || pathParts[dshIndex + 1]?.toLowerCase() !== 'profiles') continue
+      const artifactIndex = pathParts.findIndex((part, index) => index > dshIndex + 1
+        && part.toLowerCase() === '.dsh-internal-artifacts')
+      if (artifactIndex < 0 || artifactIndex !== pathParts.length - 2) continue
+      const archiveName = win32.basename(legacyPath.replaceAll('/', '\\'))
+      if (archiveName.length === 0 || basename(archiveName) !== archiveName
+        || !/^[a-z0-9][a-z0-9._+-]*\.tgz$/iu.test(archiveName)) continue
+      const copiedArchive = join(archiveDirectory, archiveName)
+      const copiedInfo = lstatSync(copiedArchive, { throwIfNoEntry: false })
+      if (copiedInfo === undefined || !copiedInfo.isFile() || copiedInfo.isSymbolicLink()) continue
+
+      dependencies[packageName] = `file:./.dsh-internal-artifacts/${archiveName}`
+      sectionChanged = true
+      changed++
+    }
+    if (sectionChanged) nextManifest[section] = dependencies
+  }
+
+  if (changed > 0) writeProfileManifest(profileDir, nextManifest as unknown as ProfileManifest)
+  return changed
+}
+
+/** Repair portable local package references and report whether pnpm must rebuild this Profile. */
+export function prepareProfileDependencyMigration(
+  profileDir: string,
+  platform: NodeJS.Platform = process.platform,
+): { readonly required: boolean, readonly relocatedLocalDependencies: number } {
+  if (!existsSync(join(profileDir, 'package.json'))) {
+    return { required: false, relocatedLocalDependencies: 0 }
+  }
+  const relocatedLocalDependencies = relocateLegacyProfilePackageArchives(profileDir)
+  const workspaceChanged = reconcileProfilePnpmWorkspace(profileDir)
+  return {
+    required: profileDependencyMigrationRequired(profileDir, workspaceChanged, platform),
+    relocatedLocalDependencies,
+  }
 }
 
 interface RecoveryFilteredProfile {
