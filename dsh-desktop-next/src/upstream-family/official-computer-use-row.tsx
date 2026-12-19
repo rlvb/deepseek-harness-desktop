@@ -1,22 +1,34 @@
 /**
- * The official Computer Use bundle of dsh 0.2.2 on the Computer Use (Next) page, shown as macOS Computer Use: a row that
- * switches the bundle through the official plugin manager, reports whether its macOS provider runs and, while the bundle
- * is on, opens the bundle's own page. The release installs the bundle on demand, so switching it on while the current
- * Profile lacks it downloads and installs the version the plugin manager offers, as the official Plugins page does.
- * src/client/computer-use.tsx consumes it as `useOfficialComputerUse` from src/client/upstream-family.tsx.
+ * Built-in official Computer Use on the Computer Use (Next) page, titled after the platform whose provider it loads:
+ * a row that switches the official `ui-cua` setting through `configForms`, reports whether that platform provider runs,
+ * and opens the built-in official Computer Use page (`pluginNavigation.openItem('ui-cua')`) while enabled. The page leaves
+ * the row out on platforms that ship no official provider (such as Linux).
+ * src/client/computer-use.tsx consumes it as `useOfficialComputerUse` from src/client/upstream-family.ts.
  */
 import { useEffect, useState, type ReactNode } from 'react'
 import type { Context } from '@deepseek-ai/cordis'
-import type { BundleInfo, PluginInfo } from '@deepseek-ai/dsh-api-remotes/client'
 import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
+import type { ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
 import { IconChevronRightOutlineRegular, StateDot, Switch } from '@deepseek-ai/dsh-client-ui-primitives'
 import { ComputerUsePluginArtwork } from '../client/computer-use-command-ui.tsx'
 
-/** The official Computer Use bundle and its macOS provider, which take over PTC sessions while the bundle is on. */
-const OFFICIAL_BUNDLE = '@deepseek-ai/dsh-cua-bundle'
-const OFFICIAL_PROVIDER = '@deepseek-ai/dsh-experimental-cua-macos'
-/** The Host settings route; it reports `officialSupported` beside the command mode. */
+/** Registration id of the built-in official Computer Use settings item and config namespace. */
+const OFFICIAL_ITEM = 'ui-cua'
+/** Package providing the built-in official Computer Use UI and runtime group. */
+const OFFICIAL_PACKAGE = '@deepseek-ai/dsh-cua'
+/** Platforms the built-in official Computer Use has a provider for, as the Host route names them. */
+type OfficialPlatform = 'macos' | 'windows'
+/** The official provider and row title on each supported platform. */
+const PLATFORMS: Readonly<Record<OfficialPlatform, { provider: string; title: string }>> = {
+  macos: { provider: '@deepseek-ai/dsh-cua-macos', title: 'macOS Computer Use' },
+  windows: { provider: '@deepseek-ai/dsh-cua-windows', title: 'Windows Computer Use' },
+}
+/** The Host settings route; it reports `officialSupported` and `officialPlatform` beside the command mode. */
 const COMPUTER_USE_SETTINGS_ROUTE = '/api/desktop-next/computer-use'
+
+interface CuaFormConfig {
+  enabled?: boolean
+}
 
 const STYLES = `
 .dshNextComponentRow[data-opens] .dshNextComponentRowLine { position: relative; margin: -6px -8px; padding: 6px 8px; border-radius: 10px; }
@@ -46,7 +58,10 @@ export function installOfficialComputerUseStyles(): () => void {
 export interface OfficialComputerUseOptions {
   context: Context
   t: (chinese: string, english: string) => string
-  /** Whether the Computer Use (Next) page is open; its card in the overview lists no bundle. */
+  /**
+   * Whether the Computer Use (Next) page is open. The card on the Plugins list and the page's header actions render no row;
+   * they ask the Host route once, so the page knows its platform as soon as it opens.
+   */
   page: boolean
   /** The page's reload counter, bumped by plugin-manager changes, window focus and writes. */
   revision: number
@@ -62,90 +77,137 @@ export interface OfficialComputerUseView {
   componentCount(commandActive: boolean): string
 }
 
+/** The fiber phase of each official provider, by module name. */
+type ProviderPhases = Readonly<Record<string, string>>
+
+interface OfficialConfigState {
+  status: ConfigFormSnapshot<CuaFormConfig>['status']
+  enabled: boolean
+  writable: boolean
+}
+
+/** What the client last read about the built-in official Computer Use; a page that opens again starts from it. */
+interface OfficialComputerUseCache {
+  config: OfficialConfigState | undefined
+  phases: ProviderPhases
+  platform: OfficialPlatform | undefined
+  supported: boolean
+  /** Whether the Host route has answered once. */
+  hostRead: boolean
+}
+
+const officialComputerUseCache = new WeakMap<Context, OfficialComputerUseCache>()
+
+function officialComputerUseCacheOf(context: Context): OfficialComputerUseCache {
+  let entry = officialComputerUseCache.get(context)
+  if (entry === undefined) {
+    entry = { config: undefined, phases: {}, platform: undefined, supported: false, hostRead: false }
+    officialComputerUseCache.set(context, entry)
+  }
+  return entry
+}
+
+function isOfficialProvider(moduleName: string): boolean {
+  return Object.values(PLATFORMS).some(({ provider }) => provider === moduleName)
+}
+
+function configFormOf(context: Context) {
+  return typeof context.get === 'function' ? context.get('configForms')?.get<CuaFormConfig>(OFFICIAL_ITEM) : undefined
+}
+
+function readFormState(context: Context): OfficialConfigState | undefined {
+  const form = configFormOf(context)
+  if (form === undefined) return undefined
+  const snapshot = form.getSnapshot()
+  return {
+    status: snapshot.status,
+    enabled: snapshot.value?.enabled === true,
+    writable: snapshot.writable,
+  }
+}
+
 /**
- * Read the official bundle for the Computer Use (Next) page and render its row.
+ * Read the built-in official Computer Use config and provider status for the Computer Use (Next) page and render its row.
  * @param options - the page's context, copy, reload counter and notice callbacks.
- * @returns the row, or undefined outside the page and while the plugin manager lists no official bundle.
+ * @returns the row, or undefined outside the page, when `ui-cua` config is unavailable, or until the Host names a
+ * supported platform.
  */
 export function useOfficialComputerUse({ context, t, page, revision, onError, onNotice, onChanged }: OfficialComputerUseOptions): OfficialComputerUseView | undefined {
-  const [official, setOfficial] = useState<BundleInfo | undefined>(undefined)
-  const [provider, setProvider] = useState<PluginInfo | undefined>(undefined)
-  const [supported, setSupported] = useState(false)
+  const cache = officialComputerUseCacheOf(context)
+  const [config, setConfig] = useState<OfficialConfigState | undefined>(() => cache.config ?? readFormState(context))
+  const [phases, setPhases] = useState<ProviderPhases>(() => cache.phases)
+  const [platform, setPlatform] = useState<OfficialPlatform | undefined>(() => cache.platform)
+  const [supported, setSupported] = useState(() => cache.supported)
   const [busy, setBusy] = useState(false)
-  const [installing, setInstalling] = useState(false)
+
+  useEffect(() => {
+    const form = configFormOf(context)
+    if (form === undefined) return
+    const sync = (): void => {
+      const next = readFormState(context)
+      if (next === undefined) return
+      cache.config = next
+      setConfig(next)
+    }
+    sync()
+    return form.subscribe(sync)
+  }, [cache, context, revision])
+
   useEffect(() => {
     if (!page) return
     let disposed = false
-    void Promise.all([context.remote.pluginManager.listBundles(), context.remote.pluginManager.listPlugins()]).then(([bundles, plugins]) => {
+    void context.remote.pluginManager.listPlugins().then(plugins => {
       if (disposed) return
-      if (!bundles.ok) throw new Error(bundles.error.message)
       if (!plugins.ok) throw new Error(plugins.error.message)
-      setOfficial(bundles.value.find(bundle => bundle.name === OFFICIAL_BUNDLE))
-      setProvider(plugins.value.find(item => item.moduleName === OFFICIAL_PROVIDER))
+      cache.phases = Object.fromEntries(plugins.value.flatMap(item => isOfficialProvider(item.moduleName) && typeof item.fiberPhase === 'string'
+        ? [[item.moduleName, item.fiberPhase]] : []))
+      setPhases(cache.phases)
     }).catch(failure => { if (!disposed) onError(String(failure)) })
     return () => { disposed = true }
-  }, [context, page, revision])
+  }, [cache, context, page, revision])
+
+  // The page asks on every reload; the card and the header actions ask once, which a page that opens first can start from.
   useEffect(() => {
-    if (!page || typeof fetch !== 'function') return
+    if ((!page && cache.hostRead) || typeof fetch !== 'function') return
     let disposed = false
     void fetch(COMPUTER_USE_SETTINGS_ROUTE, { method: 'GET' })
       .then(async response => {
         if (!response.ok) return
-        const payload = await response.json() as { officialSupported?: unknown } | null
-        if (!disposed) setSupported(payload?.officialSupported === true)
+        const payload = await response.json() as { officialSupported?: unknown; officialPlatform?: unknown } | null
+        if (disposed) return
+        cache.supported = payload?.officialSupported === true
+        cache.platform = payload?.officialPlatform === 'macos' || payload?.officialPlatform === 'windows' ? payload.officialPlatform : undefined
+        cache.hostRead = true
+        setSupported(cache.supported)
+        setPlatform(cache.platform)
       })
       .catch(() => {
         // Keep the switch locked while the Host route is unreachable, as in a mock environment.
       })
     return () => { disposed = true }
-  }, [page, revision])
-  if (!page || official === undefined) return undefined
-  // The release offers the bundle from its catalog. A Profile that has not installed it lists it as missing, even when an
-  // earlier Beta that shipped the bundle left it selected.
-  const missing = official.availability === 'missing'
-  const install = async (): Promise<void> => {
-    const target = official.installTarget
-    if (target === undefined) {
-      throw new Error(official.error?.diagnostic ?? t('无法确定要安装的 macOS Computer Use 版本。', 'Could not determine which macOS Computer Use version to install.'))
-    }
-    setInstalling(true)
-    try {
-      const result = await context.remote.pluginManager.installBundle(target.spec, { enabled: true, saveExact: true })
-      if (!result.ok) throw new Error(result.error.message)
-      const change = result.value
-      if (change.application === 'cancelled') { onNotice(t('已取消安装。', 'Installation cancelled.')); return }
-      if (change.application === 'failed') {
-        const reason = change.error?.diagnostic || change.packageResult?.output.trim()
-          || t('下载或安装 macOS Computer Use 失败。', 'Could not download or install macOS Computer Use.')
-        const log = change.packageResult?.logPath
-        throw new Error(log === undefined ? reason : `${reason}\n${t(`完整日志：${log}`, `Full log: ${log}`)}`)
-      }
-      if (change.application === 'restart-required') onNotice(t('已安装，请重启后台服务以应用。', 'Installed. Restart the background service to apply.'))
-      if (change.application === 'overridden') onNotice(t('已安装，但当前配置覆盖了此开关。', 'Installed, but another configuration overrides this switch.'))
-      setOfficial({ ...official, availability: 'profile', installed: true, enabled: true })
-    } finally { setInstalling(false) }
-  }
+  }, [cache, page, revision])
+
+  if (!page || config === undefined || config.status === 'unavailable' || platform === undefined) return undefined
+  const { provider, title } = PLATFORMS[platform]
+  const phase = phases[provider]
   const change = async (enabled: boolean): Promise<void> => {
-    if (busy) return
+    const form = configFormOf(context)
+    if (busy || form === undefined) return
     setBusy(true); onError(''); onNotice('')
     try {
-      if (enabled && missing) { await install(); return }
-      const result = await context.remote.pluginManager.setBundleEnabled(OFFICIAL_BUNDLE, enabled)
-      if (!result.ok) throw new Error(result.error.message)
-      const change = result.value
-      if (change.application === 'failed' || change.application === 'cancelled') throw new Error(change.error?.diagnostic ?? t('无法更改插件状态。', 'Could not change the plugin state.'))
-      if (change.application === 'restart-required') onNotice(t('已保存，请重启后台服务以应用。', 'Saved. Restart the background service to apply.'))
-      if (change.application === 'overridden') onNotice(t('已保存，但当前配置覆盖了此开关。', 'Saved, but another configuration overrides this switch.'))
-      setOfficial({ ...official, enabled })
+      const saved = await form.set('enabled', enabled)
+      if (!saved) throw new Error(t('无法更改插件状态。', 'Could not change the plugin state.'))
+      const next = readFormState(context) ?? { ...config, enabled }
+      cache.config = next
+      setConfig(next)
     } catch (failure) { onError(failure instanceof Error ? failure.message : String(failure)) }
     finally { setBusy(false); onChanged() }
   }
-  // The Host offers the official Computer Use only on macOS 14 and later, a narrower set than the bundle's platforms.
-  const active = supported && !missing && official.enabled && provider?.fiberPhase === 'active'
+  const active = supported && config.enabled && phase === 'active'
   return {
-    row: <OfficialComputerUseRow t={t} official={official} provider={provider} available={supported} installing={installing}
-      disabled={busy || official.readOnlyReason !== undefined} onChange={enabled => { void change(enabled) }}
-      onOpen={() => { context.get('pluginNavigation')?.openBundle(OFFICIAL_BUNDLE) }} />,
+    row: <OfficialComputerUseRow t={t} platform={platform} title={title} enabled={config.enabled} phase={phase} available={supported}
+      disabled={busy || config.status !== 'ready' || !config.writable} onChange={enabled => { void change(enabled) }}
+      onOpen={() => { if (typeof context.get === 'function') context.get('pluginNavigation')?.openItem(OFFICIAL_ITEM) }} />,
     componentCount: commandActive => {
       const running = [commandActive, active].filter(Boolean).length
       return [t('共 2 个', '2 total'),
@@ -155,35 +217,47 @@ export function useOfficialComputerUse({ context, t, page, revision, onError, on
   }
 }
 
+/** What the row says about the official Computer Use on each platform, and why its switch is locked where it cannot run. */
+function platformCopy(t: (chinese: string, english: string) => string, platform: OfficialPlatform): { description: string; unavailable: string; reason: string } {
+  return platform === 'windows' ? {
+    description: t(
+      '官方 Computer Use（Windows 内置版）。开启后所有会话都改用它，不再加载 Computer Use（Next）。访问每个应用前会先请你授权；点击、滚动和拖拽会移动系统鼠标，部分输入需要目标窗口在前台。',
+      'Built-in official Computer Use for Windows. When on, every session uses it instead of Computer Use (Next). It asks for your approval before it accesses each app; clicks, scrolls and drags move the system pointer, and some input needs the target window in the foreground.',
+    ),
+    unavailable: t('当前安装包不支持', 'Not in this build'),
+    reason: t('当前安装包没有带 Windows Computer Use 的辅助程序', 'This build does not include the Windows Computer Use helper'),
+  } : {
+    description: t(
+      '官方 Computer Use，需要 macOS 14 及以上。开启后所有会话都改用它，不再加载 Computer Use（Next）。访问每个应用前会先请你授权，系统权限在插件详情中设置。',
+      'The official Computer Use, for macOS 14 and later. When on, every session uses it instead of Computer Use (Next). It asks for your approval before it accesses each app; set its system permissions in the plugin details.',
+    ),
+    unavailable: t('当前系统不支持', 'Not supported on this system'),
+    reason: t('macOS Computer Use 需要 macOS 14 及以上', 'macOS Computer Use requires macOS 14 or later'),
+  }
+}
+
 /**
- * The switch for the official Computer Use bundle, titled macOS Computer Use. Where it cannot run, it stays off and refuses
- * input. While the current Profile lacks the bundle it stays off, and switching it on installs the bundle. While the bundle
- * is on, the whole row opens the bundle's own page; the switch keeps its own clicks.
- * @param props.official - the bundle as the plugin manager lists it.
- * @param props.provider - the bundle's macOS provider row, once the bundle has loaded.
- * @param props.available - whether this system can run the official Computer Use.
- * @param props.installing - whether switching it on is downloading and installing the bundle.
- * @param props.disabled - whether a write is in flight or the profile locks the bundle.
- * @param props.onOpen - open the bundle's page in the Plugins panel.
+ * The switch for built-in official Computer Use, titled after the platform whose provider it loads. Where it cannot run,
+ * it stays off and refuses input. While enabled, the whole row opens the official Computer Use settings page in Plugins;
+ * the switch keeps its own clicks.
  */
-function OfficialComputerUseRow({ t, official, provider, available, installing, disabled, onChange, onOpen }: {
+function OfficialComputerUseRow({ t, platform, title, enabled: configured, phase, available, disabled, onChange, onOpen }: {
   t: (chinese: string, english: string) => string
-  official: BundleInfo
-  provider: PluginInfo | undefined
+  platform: OfficialPlatform
+  title: string
+  enabled: boolean
+  phase: string | undefined
   available: boolean
-  installing: boolean
   disabled: boolean
   onChange: (enabled: boolean) => void
   onOpen: () => void
 }) {
-  const missing = official.availability === 'missing'
-  const enabled = available && !missing && official.enabled
-  const active = enabled && provider?.fiberPhase === 'active'
-  const failed = enabled && !active && (official.error !== undefined || provider?.fiberPhase === 'failed')
-  const state = !available ? t('当前系统不支持', 'Not supported on this system')
-    : installing ? t('正在下载并安装', 'Downloading and installing') : missing ? t('未安装', 'Not installed')
-      : !enabled ? t('已关闭', 'Off') : active ? t('运行中', 'Running') : failed ? t('加载失败', 'Failed to load') : t('等待加载', 'Waiting to load')
-  const title = 'macOS Computer Use'
+  const copy = platformCopy(t, platform)
+  const enabled = available && configured
+  const active = enabled && phase === 'active'
+  const failed = enabled && !active && phase === 'failed'
+  const state = !available ? copy.unavailable
+    : !enabled ? t('已关闭', 'Off') : active ? t('运行中', 'Running') : failed ? t('加载失败', 'Failed to load') : t('等待加载', 'Waiting to load')
   return <li className="dshNextComponentRow" data-plugin-row="official-computer-use"
     {...(active ? {} : { 'data-state': 'off' })} {...(enabled ? { 'data-opens': '' } : {})}>
     <div className="dshNextComponentRowLine">
@@ -193,26 +267,21 @@ function OfficialComputerUseRow({ t, official, provider, available, installing, 
       <div className="dshNextComponentRowMain">
         {enabled
           ? <button type="button" className="dshNextComponentRowOpen" onClick={onOpen}
-            aria-label={t('查看 macOS Computer Use 的插件详情', 'View the macOS Computer Use plugin details')}>
+            aria-label={t(`查看 ${title} 的插件详情`, `View the ${title} plugin details`)}>
             <span className="dshNextComponentRowId">{title}</span>
             <IconChevronRightOutlineRegular className="dshNextComponentRowOpenIcon" />
           </button>
           : <span className="dshNextComponentRowId">{title}</span>}
-        <span className="dshNextComponentRowModule">
-          {t(
-            '仅支持 macOS 14 及以上的 PTC 模式。首次开启时会下载并安装官方插件。开启后，PTC 模式的会话改用 macOS Computer Use，取代 Computer Use（Next）；其他模式仍使用 Computer Use（Next）。',
-            'Supports PTC mode on macOS 14 and later only. Turning it on the first time downloads and installs the official plugin. When on, macOS Computer Use replaces Computer Use (Next) in PTC sessions; other modes keep Computer Use (Next).',
-          )}
-        </span>
-        <code className="dshNextComponentRowModule">{OFFICIAL_BUNDLE}</code>
+        <span className="dshNextComponentRowModule">{copy.description}</span>
+        <code className="dshNextComponentRowModule">{OFFICIAL_PACKAGE}</code>
       </div>
       <span className="dshNextComponentRowState">
-        <StateDot state={active ? 'done' : installing ? 'ongoing' : failed ? 'error' : 'idle'} />
+        <StateDot state={active ? 'done' : failed ? 'error' : 'idle'} />
         {state}
       </span>
       <span className="dshNextComponentRowSwitch">
-        <Switch label={t('启用 macOS Computer Use', 'Enable macOS Computer Use')} checked={enabled || installing} disabled={!available || disabled}
-          title={available ? undefined : t('macOS Computer Use 仅支持 macOS 14 及以上', 'macOS Computer Use requires macOS 14 or later')}
+        <Switch label={t(`启用 ${title}`, `Enable ${title}`)} checked={enabled} disabled={!available || disabled}
+          title={available ? undefined : copy.reason}
           onChange={onChange} />
       </span>
     </div>

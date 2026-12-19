@@ -5,7 +5,7 @@ the package names, versions, and licenses for transparency.
 | Package | Version | License |
 | --- | --- | --- |
 | @agentclientprotocol/sdk | 1.4.0 | Apache-2.0 |
-| @agents-anywhere/dsh-bridge-next | 2.2.0-desktop.c4232550967ed.r5dbd817f | Apache-2.0 |
+| @agents-anywhere/dsh-bridge-next | 2.2.0-desktop.c100e0c4d36b5.re3eb913f | Apache-2.0 |
 | @anthropic-ai/sdk | 0.129.0 | MIT |
 | @aws-sdk/client-bedrock-runtime | 3.1127.0 | Apache-2.0 |
 | @aws-sdk/core | 3.978.1 | Apache-2.0 |
@@ -426,7 +426,7 @@ the package names, versions, and licenses for transparency.
 | async-function | 1.0.0 | MIT |
 | async-generator-function | 1.0.0 | MIT |
 | asynckit | 0.4.0 | MIT |
-| axios | 1.21.1 | MIT |
+| axios | 1.22.0 | MIT |
 | base64-js | 1.5.1 | MIT |
 | bignumber.js | 9.3.1 | MIT |
 | bowser | 2.14.1 | MIT |
@@ -469,7 +469,7 @@ the package names, versions, and licenses for transparency.
 | dsh-community-market | 0.1.0-dev.0 | MIT |
 | dsh-search-plugin | 0.1.0 | MIT |
 | dsh-sub2api | 0.1.0 | MIT |
-| dshmarket | 1.73.18 | MIT |
+| dshmarket | 1.88.4 | MIT |
 | dunder-proto | 1.0.1 | MIT |
 | ecdsa-sig-formatter | 1.0.11 | Apache-2.0 |
 | ee-first | 1.1.1 | MIT |
@@ -495,7 +495,7 @@ the package names, versions, and licenses for transparency.
 | find-up | 4.1.0 | MIT |
 | follow-redirects | 1.16.3 | MIT |
 | fontkit | 2.0.4 | MIT |
-| form-data | 4.0.6 | MIT |
+| form-data | 4.0.7 | MIT |
 | form-data-encoder | 4.1.0 | MIT |
 | formdata-polyfill | 4.0.10 | MIT |
 | fresh | 2.0.0 | MIT |
@@ -593,7 +593,6 @@ the package names, versions, and licenses for transparency.
 | pretty-ms | 9.3.1 | MIT |
 | protobufjs | 7.6.5 | BSD-3-Clause |
 | proxy-agent-negotiate | 1.1.0 | MIT |
-| proxy-from-env | 2.1.0 | MIT |
 | pvtsutils | 1.3.6 | MIT |
 | pvutils | 1.2.0 | MIT |
 | qrcode | 1.5.4 | MIT |
@@ -623,8 +622,9 @@ the package names, versions, and licenses for transparency.
 | sharp | 0.35.5 | Apache-2.0 |
 | shebang-command | 2.0.0 | MIT |
 | shebang-regex | 3.0.0 | MIT |
-| sherpa-onnx-node | 1.13.8 | Apache-2.0 |
-| sherpa-onnx-win-x64 | 1.13.8 | Apache-2.0 |
+| sherpa-onnx-node | 2.0.1 | Apache-2.0 |
+| sherpa-onnx-win-arm64 | 2.0.1 | Apache-2.0 |
+| sherpa-onnx-win-x64 | 2.0.1 | Apache-2.0 |
 | signal-exit | 4.1.0 | ISC |
 | sonner | 2.0.8 | MIT |
 | standardwebhooks | 1.1.1 | MIT |
@@ -651,7 +651,7 @@ the package names, versions, and licenses for transparency.
 | which-command | 0.1.0 | MIT |
 | which-module | 2.0.1 | ISC |
 | wrap-ansi | 6.2.0 | MIT |
-| ws | 8.22.0 | MIT |
+| ws | 8.23.0 | MIT |
 | wsl-utils | 1.0.0 | MIT |
 | xmlchars | 2.2.0 | MIT |
 | y18n | 4.0.3 | ISC |

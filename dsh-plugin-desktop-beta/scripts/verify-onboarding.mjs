@@ -1,6 +1,6 @@
 /** Exercise Desktop continuation in the actual official frontend and Loader, in a temporary home. */
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -9,6 +9,7 @@ import { chromium } from 'playwright'
 import { DesktopHostProcess } from '../lib/host-process.js'
 import { NextProfiles } from '../lib/profiles.js'
 import { authenticateWebHost, serveWebDocument } from '../lib/web-document.js'
+import { ONBOARDING_STYLE_ATTRIBUTE } from '../src/client/onboarding-style-scope.ts'
 import { OFFICIAL_PLUGIN_INDEX } from '../src/upstream-family-labels.ts'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
@@ -75,7 +76,7 @@ try {
   await context.addInitScript(() => {
     globalThis.dshDesktop = { protocolVersion: 1 }
     globalThis.dshDesktopBoot = { ready: () => globalThis.__boot(), failed: message => globalThis.__bootFailed(message) }
-    globalThis.dshDesktopSetup = { read: () => globalThis.__readSetup(), finish: () => { throw new Error('Setup is unavailable') }, dismissAccount: profile => globalThis.__dismissAccount(profile) }
+    globalThis.dshDesktopSetup = { read: () => globalThis.__readSetup(), dismissAccount: profile => globalThis.__dismissAccount(profile) }
     window.desktopNext = {
       state: () => globalThis.__standaloneState(),
       command: value => globalThis.__standaloneCommand(value),
@@ -102,6 +103,16 @@ try {
     })
     await page.screenshot({ path: join(screenshots, name) })
   }
+  const nextPositions = []
+  const recordNextPosition = async () => {
+    await page.evaluate(async () => {
+      await Promise.all(document.getAnimations().filter(animation => animation.effect?.getComputedTiming().iterations !== Infinity)
+        .map(animation => animation.finished.catch(() => {})))
+    })
+    const bounds = await shell.locator('.next-onboarding-next').boundingBox()
+    assert.ok(bounds !== null)
+    nextPositions.push({ x: bounds.x, y: bounds.y })
+  }
   const navigate = async (name, delta) => {
     const current = Number(await shell.locator('[data-page]').getAttribute('data-page'))
     await shell.getByRole('button', { name }).click()
@@ -118,8 +129,30 @@ try {
   await openShell()
   assert.notEqual(await shell.evaluate(element => getComputedStyle(element).getPropertyValue('--spacing').trim()), '')
   assert.match(await shell.locator('h1').innerText(), /DSH Desktop Beta/)
+  // The first page offers the classic icon; the choice is saved at once and the wordmark follows it.
+  const whale = () => shell.locator('.next-onboarding-whale').evaluate(node => node.style.maskImage)
+  assert.equal(await shell.getByRole('radio', { name: '默认', exact: true }).isChecked(), true)
+  assert.equal(await shell.getByRole('radio', { name: '经典', exact: true }).isChecked(), false)
+  assert.equal(await shell.locator('.next-onboarding-icon-choice img').evaluateAll(images => images.length === 2 && images.every(image => image.complete && image.naturalWidth > 0)), true)
+  for (const element of await shell.locator('.next-onboarding-icon-choice, .next-onboarding-icon-choice [role="radio"]').all()) {
+    assert.equal(await element.evaluate(node => getComputedStyle(node).getPropertyValue('-webkit-app-region')), 'no-drag', 'Icon choices must subtract the drag region')
+  }
+  assert.match(await whale(), /whale-cobalt/)
   await page.screenshot({ path: join(screenshots, 'onboarding-official-welcome.png') })
+  await shell.getByText('经典', { exact: true }).click()
+  await shell.getByRole('radio', { name: '经典', exact: true, checked: true }).waitFor()
+  assert.match(await whale(), /DeepSeek/)
+  assert.deepEqual(standaloneCommands.splice(0), [{ type: 'app-icon', appIcon: 'classic' }])
+  await page.evaluate(async () => {
+    await Promise.all(document.getAnimations().map(animation => animation.finished.catch(() => {})))
+  })
+  await page.screenshot({ path: join(screenshots, 'onboarding-official-welcome-classic.png') })
+  await shell.getByText('默认', { exact: true }).click()
+  await shell.getByRole('radio', { name: '默认', exact: true, checked: true }).waitFor()
+  assert.deepEqual(standaloneCommands.splice(0), [{ type: 'app-icon', appIcon: 'default' }])
+  await recordNextPosition()
   await next()
+  await recordNextPosition()
   const backBounds = await shell.getByRole('button', { name: /^(上一步|Back)$/ }).boundingBox()
   const progressBounds = await shell.locator('.next-onboarding-progress').boundingBox()
   const mainBounds = await shell.locator('main').boundingBox()
@@ -146,6 +179,7 @@ try {
   assert.equal(await shell.getByRole('radio', { name: 'dsh-market', exact: true }).isChecked(), true)
   await page.screenshot({ path: join(screenshots, 'onboarding-official-market-macos.png') })
   await next()
+  await recordNextPosition()
   await shell.getByRole('switch').check()
   assert.equal(await shell.getByRole('switch').evaluate(node => getComputedStyle(node).getPropertyValue('-webkit-app-region')), 'no-drag')
   assert.equal(await shell.locator('img').evaluateAll(images => images.every(image => image.complete && image.naturalWidth > 0)), true)
@@ -154,6 +188,7 @@ try {
   await next()
   assert.equal(await shell.getByRole('switch').isChecked(), true)
   await next()
+  await recordNextPosition()
   await shell.getByRole('switch').check()
   const standalonePermissionsButton = shell.getByRole('button', { name: /^(权限设置|Permission settings)$/ })
   assert.equal(await standalonePermissionsButton.evaluate(node => getComputedStyle(node).borderRadius), '8px')
@@ -167,6 +202,7 @@ try {
   await permissions.waitFor({ state: 'hidden' })
   await page.screenshot({ path: join(screenshots, 'onboarding-official-computer-use.png') })
   await next()
+  await recordNextPosition()
   assert.equal(await shell.getByRole('radio', { name: '仅这台电脑', exact: true }).isChecked(), true)
   assert.equal(await shell.getByRole('radio', { name: '仅这台电脑', exact: true }).isDisabled(), true)
   assert.equal(await shell.getByRole('radio', { name: '局域网', exact: true }).isDisabled(), true)
@@ -188,7 +224,13 @@ try {
   await shell.getByRole('radio', { name: '局域网', exact: true, checked: true }).waitFor()
   await page.screenshot({ path: join(screenshots, 'onboarding-official-browser-access.png') })
   await next()
-  assert.match(await shell.locator('.next-onboarding-recovery').innerText(), /桌面设置最底部/)
+  await recordNextPosition()
+  assert.match(await shell.locator('.next-onboarding-recovery').innerText(), /桌面设置的“诊断与恢复”中打开/)
+  assert.equal(nextPositions.length, 6)
+  const xs = nextPositions.map(pos => pos.x)
+  const ys = nextPositions.map(pos => pos.y)
+  assert.ok(Math.max(...xs) - Math.min(...xs) <= 1, `Primary button x drifted across pages: ${JSON.stringify(nextPositions)}`)
+  assert.ok(Math.max(...ys) - Math.min(...ys) <= 1, `Primary button y drifted across pages: ${JSON.stringify(nextPositions)}`)
   rejectSave = true
   await finish()
   await shell.getByRole('alert').filter({ hasText: 'could not save Profile' }).waitFor()
@@ -199,15 +241,24 @@ try {
     profile: 'desktop',
     browserAccess: true,
     networkExposure: 'lan',
+    experienceProgram: true,
     computerUse: true,
     features: { market: false, dshMarket: true, remoteControl: true },
   })
   // After standalone setup finishes, the main window opens and runs the account continuation.
   await page.goto(origin); await surface.waitFor()
   await surface.getByRole('alert').filter({ hasText: 'setup state unavailable' }).waitFor()
+  assert.equal(await surface.evaluate(element => element.closest('[inert]') === null), true, 'the retry surface must remain interactive')
   await surface.getByRole('button', { name: /^(重试|Retry)$/ }).first().click()
   await surface.getByRole('heading', { name: '桌面设置已完成' }).waitFor()
   assert.equal(await page.locator('#root').evaluate(element => element.inert), true)
+  // The onboarding-only sheet follows the Desktop surface through a root mark. A :root:has() scope
+  // would restyle the whole document after every DOM change, including streamed replies.
+  const onboardingStyled = () => page.evaluate(attribute => document.documentElement.hasAttribute(attribute), ONBOARDING_STYLE_ATTRIBUTE)
+  assert.equal(await onboardingStyled(), true)
+  assert.equal(await surface.locator('.dshDesktopAccountSetup').evaluate(node => getComputedStyle(node).paddingTop), '64px')
+  assert.equal(await page.evaluate(plugin => [...document.styleSheets].some(sheet => sheet.ownerNode?.dataset?.plugin === plugin
+    && [...sheet.cssRules].some(rule => rule.cssText.includes(':root:has('))), JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).name), false)
   await captureAccount('onboarding-official-account-choice.png')
   await surface.getByRole('button', { name: '登录 DeepSeek' }).click()
   await surface.getByRole('alert').filter({ hasText: 'account choice save failed' }).waitFor()
@@ -217,6 +268,7 @@ try {
   await login.waitFor()
   await surface.waitFor({ state: 'hidden' })
   assert.equal(await surface.count(), 0)
+  assert.equal(await onboardingStyled(), false)
   await captureAccount('onboarding-official-account-login.png')
   await login.getByRole('button', { name: '添加 API Key', exact: true }).click()
   await login.waitFor({ state: 'hidden' })
@@ -242,7 +294,7 @@ try {
   await next(); await shell.getByRole('switch').check(); await skip()
   assert.deepEqual(standaloneCommands.at(-1), { type: 'onboarding-skip', profile: 'desktop' })
   assert.deepEqual(errors, [])
-  console.log(`Next onboarding passed in standalone pre-Host shell and official account continuation: independent native eligibility, official progress ${officialPending ? 'unfinished' : 'completed'}, state-read and save retries, six pages, artwork, back navigation, choices, skip, completion, inert cleanup, and no repeat.`)
+  console.log(`Next onboarding passed in standalone pre-Host shell and official account continuation: independent native eligibility, official progress ${officialPending ? 'unfinished' : 'completed'}, state-read and save retries, six pages, artwork, the app icon choice, back navigation, choices, skip, completion, inert cleanup, and no repeat.`)
 } catch (error) {
   console.error(errors)
   if (page) { console.error(await page.locator('body').innerText()); await page.screenshot({ path: join(screenshots, 'onboarding-failure.png') }).catch(() => {}) }

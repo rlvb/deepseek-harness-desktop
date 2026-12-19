@@ -5,6 +5,7 @@ import { join } from 'node:path'
 import { afterEach, expect, it, vi } from 'vitest'
 import { NextDesktopRuntime } from '../src/desktop-runtime.ts'
 import { DesktopHostExitError, DesktopHostFatalError, DesktopHostProcess, type DesktopHostObserver } from '../src/host-process.ts'
+import { hostCrash } from '../src/host-crash.ts'
 import { historyFiles } from '../src/log-history.ts'
 
 vi.mock('../src/web-document.ts', async importOriginal => ({
@@ -33,7 +34,7 @@ async function fixture(options: Partial<ConstructorParameters<typeof NextDesktop
     ...options,
   })
   runtimes.push(runtime)
-  const history = () => historyFiles(join(home, 'logs')).flatMap(file => readFileSync(file.file, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line) as { event: string; fields?: Record<string, unknown> }))
+  const history = () => historyFiles(join(home, 'logs')).flatMap(file => readFileSync(file.file, 'utf8').trim().split('\n').filter(Boolean).map(line => JSON.parse(line) as { event: string; level?: string; fields?: Record<string, unknown> }))
   return { runtime, onFailure, history }
 }
 
@@ -74,6 +75,7 @@ it('reports a Host that ends during startup as Plugin Host startup and clears th
   expect(runtime.state()).not.toHaveProperty('failureStage')
   expect(runtime.state()).not.toHaveProperty('failureExit')
   expect(runtime.state()).not.toHaveProperty('failureReport')
+  expect(runtime.state()).not.toHaveProperty('failureContext')
 })
 
 it('names preparation and Desktop action failures without inventing a Host exit', async () => {
@@ -83,22 +85,28 @@ it('names preparation and Desktop action failures without inventing a Host exit'
   expect(runtime.state()).toMatchObject({ failureStage: 'shell-environment', failure: 'login shell timed out' })
   expect(runtime.state()).not.toHaveProperty('failureExit')
   const { runtime: actions } = await fixture()
-  actions.report(new Error('Profile is unavailable for Desktop Next'))
+  actions.report(new Error('Profile is unavailable for Desktop Next'), 'desktop-runtime')
   expect(actions.state()).toMatchObject({ failureStage: 'desktop-runtime', failure: 'Profile is unavailable for Desktop Next' })
 })
 
 it('keeps the failure that opened recovery and reports a later failed action beside it', async () => {
-  const { runtime, onFailure, history } = await fixture({ prepareEnvironment: async () => { throw new Error('login shell timed out') } })
+  const { runtime, onFailure, history } = await fixture({ prepareEnvironment: async () => { throw new Error('login shell timed out', { cause: new Error('initial activation failed; token=abcdef') }) } })
   await expect(runtime.start()).rejects.toThrow('login shell timed out')
   await vi.waitFor(() => expect(onFailure).toHaveBeenCalledOnce())
   const report = await runtime.failureReportFile()
   expect(report).toMatch(/-shell-environment\.log$/u)
-  runtime.report(new Error('Diagnostics export failed: token=abcdef'))
+  const context = runtime.state().failureContext!
+  expect(context).toContain('initial activation failed; token=****')
+  expect(context).not.toContain('abcdef')
+  runtime.diagnostics.append('later recovery action')
+  runtime.report(new Error('Diagnostics export failed: token=abcdef'), 'desktop-runtime')
   expect(runtime.state()).toMatchObject({ failureStage: 'shell-environment', failure: 'login shell timed out', actionFailure: 'Diagnostics export failed: token=****' })
   runtime.report(new Error('Renderer recovery exhausted'), 'renderer-runtime')
   expect(runtime.state()).toMatchObject({ failureStage: 'shell-environment', failure: 'login shell timed out' })
   expect(onFailure).toHaveBeenCalledOnce()
   expect(await runtime.failureReportFile()).toBe(report)
+  expect(runtime.state().failureContext).toBe(context)
+  expect(context).not.toContain('later recovery action')
   expect(history().filter(record => record.event === 'runtime.failed').map(record => record.fields)).toEqual([
     { stage: 'shell-environment' },
     { stage: 'desktop-runtime', recoveryReason: 'shell-environment' },
@@ -108,8 +116,8 @@ it('keeps the failure that opened recovery and reports a later failed action bes
 
 it('lets a failure of the Desktop itself replace a failed action as the reason', async () => {
   const { runtime, onFailure } = await fixture()
-  runtime.report(new Error('Could not open the terminal'))
-  runtime.report(new Error('Diagnostics export failed'))
+  runtime.report(new Error('Could not open the terminal'), 'desktop-runtime')
+  runtime.report(new Error('Diagnostics export failed'), 'desktop-runtime')
   expect(runtime.state()).toMatchObject({ failureStage: 'desktop-runtime', failure: 'Could not open the terminal', actionFailure: 'Diagnostics export failed' })
   runtime.report(new DesktopHostExitError(1, null, ''), 'host-runtime')
   expect(runtime.state()).toMatchObject({ failureStage: 'host-runtime', failureExit: { code: 1, signal: null, output: '' } })
@@ -134,6 +142,7 @@ it('saves a masked report of the failure that opened recovery, with the Host dia
   runtime.diagnostics.begin({ version: '2.0.21-beta.1', platform: 'darwin' })
   await expect(runtime.start()).rejects.toThrow('startup failed')
   await vi.waitFor(() => expect(onFailure).toHaveBeenCalledOnce())
+  expect(runtime.state()).not.toHaveProperty('portConflict')
   const file = await runtime.failureReportFile()
   expect(file).toMatch(/[\\/]logs[\\/]dsh-plugin-desktop-beta-failure-[^\\/]+-host-boot\.log$/u)
   expect(runtime.state().failureReport).toEqual({ status: 'saved', file })
@@ -142,6 +151,45 @@ it('saves a masked report of the failure that opened recovery, with the Host dia
   expect(text).toContain('--- failure (as shown in the recovery assistant) ---\ndsh-plugin-desktop-beta: startup failed\n')
   expect(text).toContain('Configuration file: /profiles/desktop/cordis.yml\nAuthorization: Bearer ****\n')
   expect(text).not.toContain('--- error details ---')
+  expect(text).not.toContain('packages in its stack')
+})
+
+it('names the port another program holds when the Host cannot listen on it', async () => {
+  vi.spyOn(DesktopHostProcess.prototype, 'stop').mockResolvedValue()
+  vi.spyOn(DesktopHostProcess.prototype, 'start').mockRejectedValueOnce(new DesktopHostFatalError('dsh-plugin-desktop-beta: startup failed',
+    'StartupError: dsh-plugin-desktop-beta: 1 required entry did not activate\nwebserver (@deepseek-ai/dsh-host-webserver): failed: Error: listen EADDRINUSE: address already in use 127.0.0.1:3000'))
+  const { runtime, onFailure } = await fixture()
+  runtime.writePreferences({ ...runtime.preferences, port: 3000 })
+  await expect(runtime.start()).rejects.toThrow('startup failed')
+  await vi.waitFor(() => expect(onFailure).toHaveBeenCalledOnce())
+  expect(runtime.state().portConflict).toEqual({ address: '127.0.0.1:3000', port: 3000 })
+  runtime.report(new Error('Invalid Next Profile manifest'), 'profile-composition')
+  expect(runtime.state().portConflict).toEqual({ address: '127.0.0.1:3000', port: 3000 })
+  // Switched to an automatic port, the Host cannot conflict on its next start.
+  runtime.writePreferences({ ...runtime.preferences, port: 0 })
+  expect(runtime.state()).not.toHaveProperty('portConflict')
+})
+
+it('reports a fail-loud Host crash with its block, the packages in its stack and the retained stderr', async () => {
+  const { runtime } = await fixture()
+  const stderr = 'dsh-plugin-desktop-beta: outbound proxy = none\n[flaky] tick\ndsh: fatal uncaught exception: TypeError: tick failed\n'
+    + '    at tick (/profile/node_modules/.pnpm/dsh-flaky@2.1.0/node_modules/dsh-flaky/lib/index.js:4:7)\n[flaky] disposing token=private-value\n'
+  runtime.report(new DesktopHostExitError(1, null, '[flaky] disposing', 'dsh: fatal uncaught exception: TypeError: tick failed', { stderr, crash: hostCrash(stderr) }), 'host-runtime')
+  const text = readFileSync((await runtime.failureReportFile())!, 'utf8')
+  expect(text).toContain('--- Host fatal error (as the Host printed it before exiting) ---\ndsh: fatal uncaught exception: TypeError: tick failed\n    at tick (/profile/')
+  expect(text).toContain('packages in its stack, innermost first: dsh-flaky@2.1.0\nfirst package outside DeepSeek Harness: dsh-flaky@2.1.0\n')
+  expect(text).toContain('--- Host stderr (oldest first) ---\ndsh-plugin-desktop-beta: outbound proxy = none\n[flaky] tick\n')
+  expect(text).not.toContain('private-value')
+})
+
+it('includes repeat counts not yet due in the failure report it writes', async () => {
+  const { runtime, onFailure } = await fixture()
+  for (let index = 0; index < 5; index++) runtime.diagnostics.hostChunk(`[plugin] reconnect failed attempt=${index}\n`, 'stderr', 9)
+  runtime.report(new Error('Invalid Next Profile manifest'), 'profile-composition')
+  expect(onFailure).toHaveBeenCalledOnce()
+  const text = readFileSync((await runtime.failureReportFile())!, 'utf8')
+  expect(text).toContain('[plugin] reconnect failed attempt=0 [host.stderr] output')
+  expect(text).toMatch(/\[host\.stderr\] output\.repeated \{"repeats":4,/u)
 })
 
 it.skipIf(process.platform === 'win32')('keeps recovery usable when the report cannot be saved', async () => {
@@ -151,5 +199,115 @@ it.skipIf(process.platform === 'win32')('keeps recovery usable when the report c
   runtime.report(new Error('Invalid Next Profile manifest'), 'profile-composition')
   expect(onFailure).toHaveBeenCalledOnce()
   expect(await runtime.failureReportFile()).toBeUndefined()
+  expect(runtime.state().failureContext).toContain('Invalid Next Profile manifest')
   expect(runtime.state()).toMatchObject({ failureStage: 'profile-composition', failure: 'Invalid Next Profile manifest', failureReport: { status: 'failed' } })
+})
+
+it('appends what the renderer was drawing to the failure report it writes', async () => {
+  const executeJavaScript = vi.fn(async () => ({
+    view: { visibility: 'visible', focused: false, reducedMotion: false, width: 1280, height: 840, devicePixelRatio: 2 },
+    dom: { elements: 99 },
+    animations: [{ name: 'dsh-state-dot-spin', target: 'svg', pseudo: '::before', iterations: null, infinite: true, currentTime: 12 }],
+    animationsTotal: 1,
+    layers: [],
+    frameLoop: { frames: 30, elapsedMs: 750, framesPerSecond: 40, sampledBy: 'raf' },
+    longTasks: null,
+  }))
+  const { runtime, history } = await fixture({ renderer: () => ({ isDestroyed: () => false, executeJavaScript }) })
+  runtime.report(new Error('the interface failed'), 'desktop-runtime')
+  const file = await runtime.failureReportFile()
+  if (file === undefined) throw new Error('expected a saved failure report')
+  await vi.waitFor(() => { expect(readFileSync(file, 'utf8')).toContain('--- renderer at failure ---') })
+  expect(readFileSync(file, 'utf8')).toContain('dsh-state-dot-spin on svg::before (infinite)')
+  expect(executeJavaScript).toHaveBeenCalledOnce()
+  await vi.waitFor(() => { expect(history().some(record => record.event === 'failure.snapshot' && record.fields?.available === true)).toBe(true) })
+})
+
+it('writes a report without renderer evidence when no window exists to ask', async () => {
+  const { runtime, history } = await fixture()
+  runtime.report(new Error('startup failed'), 'runtime-bootstrap')
+  const file = await runtime.failureReportFile()
+  if (file === undefined) throw new Error('expected a saved failure report')
+  await vi.waitFor(() => { expect(history().some(record => record.event === 'failure.snapshot' && record.fields?.reason === 'no-window')).toBe(true) })
+  expect(readFileSync(file, 'utf8')).not.toContain('--- renderer at failure ---')
+})
+
+it('falls back to the last known renderer sample when the page cannot answer', async () => {
+  const { runtime } = await fixture({ rendererEvidence: () => ({
+    sample: {
+      available: true as const, sampledAt: '2026-11-13T00:00:00.000Z', sampleMs: 500,
+      view: { visibility: 'visible', focused: true, reducedMotion: false, width: 1280, height: 840, devicePixelRatio: 2 },
+      dom: { elements: 12 }, animations: [], animationsTotal: null, layers: [],
+      frameLoop: { frames: 30, elapsedMs: 500, framesPerSecond: 60, sampledBy: 'raf' as const },
+      longTasks: null,
+    },
+    ageMs: 42_000,
+  }) })
+  runtime.report(new Error('the interface stopped answering'), 'renderer-runtime')
+  const file = await runtime.failureReportFile()
+  if (file === undefined) throw new Error('expected a saved failure report')
+  await vi.waitFor(() => { expect(readFileSync(file, 'utf8')).toContain('last known: 42 s before the failure') })
+  expect(readFileSync(file, 'utf8')).toContain('dom: 12 elements\nlong tasks: unmeasured\nanimations: not listed by the periodic sample\n')
+})
+
+it('records non-fatal action failures without stopping the Host or opening recovery (#1853)', async () => {
+  const { runtime, onFailure, history } = await fixture()
+  runtime.profiles.ensure('desktop')
+  const message = runtime.reportActionFailure('open-external', new Error('Failed to open: 0x483; token=abcdef'))
+  expect(message).toBe('Failed to open: 0x483; token=****')
+  expect(onFailure).not.toHaveBeenCalled()
+  expect(await runtime.failureReportFile()).toBeUndefined()
+  expect(runtime.state()).toMatchObject({ failure: '' })
+  expect(runtime.state()).not.toHaveProperty('failureStage')
+  expect(runtime.state()).not.toHaveProperty('actionFailure')
+  runtime.diagnostics.flush(true)
+  expect(history().filter(record => record.event === 'action.failed').map(record => ({ level: record.level, fields: record.fields }))).toEqual([
+    { level: 'warn', fields: { action: 'open-external' } },
+  ])
+  expect(history().some(record => record.event === 'runtime.failed')).toBe(false)
+})
+
+it('publishes actionFailure without replacing recovery reason when recovery is already open', async () => {
+  const { runtime, onFailure } = await fixture({ prepareEnvironment: async () => { throw new Error('login shell timed out') } })
+  await expect(runtime.start()).rejects.toThrow('login shell timed out')
+  await vi.waitFor(() => expect(onFailure).toHaveBeenCalledOnce())
+  const report = await runtime.failureReportFile()
+  runtime.reportActionFailure('open-logs', new Error('Could not open logs: token=abcdef'))
+  expect(onFailure).toHaveBeenCalledOnce()
+  expect(await runtime.failureReportFile()).toBe(report)
+  expect(runtime.state()).toMatchObject({
+    failureStage: 'shell-environment',
+    failure: 'login shell timed out',
+    actionFailure: 'Could not open logs: token=****',
+  })
+
+  // Manual recovery mode also surfaces non-fatal action failures without filing a crash report.
+  const { runtime: manual, onFailure: manualFailure } = await fixture()
+  manual.profiles.ensure('desktop')
+  manual.recoveryMode = true
+  manual.reportActionFailure('open-home', new Error('Permission denied'))
+  expect(manualFailure).not.toHaveBeenCalled()
+  expect(await manual.failureReportFile()).toBeUndefined()
+  expect(manual.state()).toMatchObject({ phase: 'recovery', failure: '', actionFailure: 'Permission denied' })
+})
+
+it('reports a fatal desktop-runtime failure only when applyPreferences rollback stops the Host', async () => {
+  vi.spyOn(DesktopHostProcess.prototype, 'stop').mockResolvedValue()
+  vi.spyOn(DesktopHostProcess.prototype, 'start').mockResolvedValue({ url: 'http://127.0.0.1:43120/?token=fixture', injections: [] })
+  const setBrowserAccess = vi.spyOn(DesktopHostProcess.prototype, 'setBrowserAccess')
+  const { runtime, onFailure } = await fixture()
+  await runtime.start()
+  expect(runtime.backend.state.phase).toBe('ready')
+
+  // When rollback succeeds, the running Host stays healthy and recovery is not opened.
+  setBrowserAccess.mockRejectedValueOnce(new Error('transient toggle error')).mockResolvedValueOnce(undefined)
+  await expect(runtime.applyPreferences({ ...runtime.preferences, browserAccess: true })).rejects.toThrow('transient toggle error')
+  expect(onFailure).not.toHaveBeenCalled()
+  expect(runtime.backend.state.phase).toBe('ready')
+
+  // When rollback itself fails, the Host is stopped for safety and desktop-runtime failure is reported.
+  setBrowserAccess.mockRejectedValue(new Error('Host control channel closed'))
+  await expect(runtime.applyPreferences({ ...runtime.preferences, browserAccess: true })).rejects.toThrow('Host control channel closed')
+  expect(onFailure).toHaveBeenCalledOnce()
+  expect(runtime.state()).toMatchObject({ failureStage: 'desktop-runtime', failure: 'Host control channel closed' })
 })

@@ -6,11 +6,14 @@ import { Switch } from '../../../dsh-plugin-desktop/src/native-ui/components/ui/
 import { RadioGroup, RadioGroupItem } from '../../../dsh-plugin-desktop/src/native-ui/components/ui/radio-group.tsx'
 import { Alert, AlertDescription } from '../../../dsh-plugin-desktop/src/native-ui/components/ui/alert.tsx'
 import { DesktopFrame } from '../../../dsh-plugin-desktop/src/native-ui/shared/DesktopFrame.tsx'
+import { appIconLabel, DESKTOP_APP_ICONS, isDesktopAppIcon, type DesktopAppIcon } from '../app-icon.ts'
 import type { DesktopBridge, DesktopPreferences, DesktopState } from '../desktop-contract.ts'
+import { AppIconPreview } from '../client/app-icon-previews.tsx'
 import { installPluginControlsStyles } from '../client/plugin-controls-styles.ts'
 import { OFFICIAL_PLUGIN_INDEX } from '../upstream-family-labels.ts'
 import './onboarding.css'
-import whaleArtwork from '../../build/app-icon.icon/Assets/DeepSeek.svg'
+import whaleArtwork from '../../build/app-icon.icon/Assets/whale-cobalt.svg'
+import classicWhaleArtwork from '../../build/classic/app-icon.icon/Assets/DeepSeek.svg'
 // Reuse the portable device family artwork and composition from the AA landing page.
 import phoneArtwork from './assets/agents-anywhere-phone.webp'
 import tabletArtwork from './assets/agents-anywhere-tablet.webp'
@@ -18,7 +21,7 @@ type Market = 'community' | 'dsh'
 // Keep official dialog dependencies out of recovery and the earlier setup pages.
 const DesktopPermissionsButton = lazy(() => import('../client/permissions.tsx').then(module => ({ default: module.DesktopPermissionsButton })))
 
-export function Onboarding({ state, locale, bridge }: { state: Pick<DesktopState, 'selected' | 'features' | 'onboardingComputerUse'> & { platform?: string; preferences?: Pick<DesktopPreferences, 'browserAccess' | 'networkExposure'> & Partial<Pick<DesktopPreferences, 'macosMaterial'>> }; locale: 'zh' | 'en'; bridge: Pick<DesktopBridge, 'command' | 'permissions'> }) {
+export function Onboarding({ state, locale, bridge }: { state: Pick<DesktopState, 'selected' | 'features' | 'onboardingComputerUse'> & { platform?: string; experienceProgramLocked?: boolean; preferences?: Pick<DesktopPreferences, 'browserAccess' | 'networkExposure'> & Partial<Pick<DesktopPreferences, 'macosMaterial' | 'appIcon' | 'experienceProgram'>> }; locale: 'zh' | 'en'; bridge: Pick<DesktopBridge, 'command' | 'permissions'> }) {
   const t = (zh: string, en: string) => locale === 'zh' ? zh : en
   const platform = state.platform ?? document.documentElement.dataset.platform ?? new URLSearchParams(location.search).get('platform') ?? undefined
   const material = platform === 'darwin' ? (state.preferences?.macosMaterial ?? (document.documentElement.dataset.material === 'off' ? 'off' : 'transparent')) : 'off'
@@ -34,6 +37,9 @@ export function Onboarding({ state, locale, bridge }: { state: Pick<DesktopState
   const [computerUse, setComputerUse] = useState(state.onboardingComputerUse ?? false)
   const [browserAccess, setBrowserAccess] = useState(state.preferences?.browserAccess ?? false)
   const [networkExposure, setNetworkExposure] = useState<'loopback' | 'lan'>(state.preferences?.browserAccess && state.preferences?.networkExposure === 'lan' ? 'lan' : 'loopback')
+  const [appIcon, setAppIcon] = useState<DesktopAppIcon>(state.preferences?.appIcon ?? 'default')
+  const [experienceProgram, setExperienceProgram] = useState(!state.experienceProgramLocked && state.preferences?.experienceProgram !== false)
+  const appIconRequest = useRef(0)
   const confirmingLan = useRef(false)
   const slide = useRef<HTMLDivElement>(null)
   const navigationLock = useRef(false)
@@ -78,13 +84,26 @@ export function Onboarding({ state, locale, bridge }: { state: Pick<DesktopState
     navigationLock.current = false
   }
 
+  // Unlike the other choices, the icon is saved and shown at once, so skipping setup keeps it.
+  function chooseAppIcon(value: string) {
+    if (!isDesktopAppIcon(value) || value === appIcon || disabled) return
+    const previous = appIcon
+    const request = ++appIconRequest.current
+    setAppIcon(value); setFailure('')
+    void bridge.command({ type: 'app-icon', appIcon: value }).catch(error => {
+      if (!mounted.current || request !== appIconRequest.current) return
+      setAppIcon(previous)
+      setFailure(error instanceof Error ? error.message : String(error))
+    })
+  }
+
   async function finish(skip: boolean) {
     if (saving.current || navigationLock.current) return
     saving.current = true
     setBusy(true); setFailure('')
     try {
       await bridge.command(skip ? { type: 'onboarding-skip', profile: state.selected }
-        : { type: 'onboarding-complete', profile: state.selected, browserAccess, networkExposure: browserAccess ? networkExposure : 'loopback', computerUse, features: {
+        : { type: 'onboarding-complete', profile: state.selected, browserAccess, networkExposure: browserAccess ? networkExposure : 'loopback', experienceProgram: !state.experienceProgramLocked && experienceProgram, computerUse, features: {
           market: marketEnabled && market === 'community', dshMarket: marketEnabled && market === 'dsh', ...(officialMarket ? { officialMarket: true } : {}), remoteControl: remote,
         } })
     } catch (error) {
@@ -114,6 +133,17 @@ export function Onboarding({ state, locale, bridge }: { state: Pick<DesktopState
           {page > 0 && <p className="next-onboarding-eyebrow">{steps[page]}</p>}
           <h1 id="onboarding-title" tabIndex={-1}>{titles[page]!.split('\n').map((line, i) => <span className="next-onboarding-reveal" key={i} style={{ animationDelay: `${80 + i * 130}ms` }}>{line}</span>)}</h1>
           <p className="next-onboarding-description next-onboarding-reveal">{descriptions[page]}</p>
+          {page === 0 && <div className="next-onboarding-option next-onboarding-reveal">
+            <div className="next-onboarding-toggle"><span id="onboarding-app-icon">{t('应用图标', 'App icon')}</span></div>
+            <RadioGroup aria-labelledby="onboarding-app-icon" className="next-onboarding-icon-choices" value={appIcon} disabled={disabled} onValueChange={value => { chooseAppIcon(String(value)) }}>
+              {DESKTOP_APP_ICONS.map(icon => <label className="next-onboarding-choice next-onboarding-icon-choice" data-selected={appIcon === icon} key={icon}>
+                <AppIconPreview icon={icon} size={36} />
+                <span className="next-onboarding-choice-copy"><strong id={`app-icon-${icon}`}>{appIconLabel(icon, locale === 'zh')}</strong></span>
+                <RadioGroupItem value={icon} aria-labelledby={`app-icon-${icon}`} />
+              </label>)}
+            </RadioGroup>
+            <p>{t('以后也可以在桌面设置中切换。', 'You can also switch icons later in Desktop settings.')}</p>
+          </div>}
           {page === 1 && <div className="next-onboarding-option next-onboarding-reveal">
             <div className="next-onboarding-toggle"><label htmlFor="onboarding-market">{t('启用插件市场', 'Enable plugin market')}</label><Switch id="onboarding-market" checked={marketEnabled} disabled={disabled} onCheckedChange={setMarketEnabled} /></div>
             <p>{t('以后也可以在插件页面开启或调整。', 'You can also enable or change this later in Plugins.')}</p>
@@ -138,10 +168,25 @@ export function Onboarding({ state, locale, bridge }: { state: Pick<DesktopState
             <div className="next-onboarding-toggle"><label htmlFor="onboarding-browser-access">{t('允许在浏览器中打开', 'Allow opening this Profile in a browser')}</label><Switch id="onboarding-browser-access" checked={browserAccess} disabled={disabled} onCheckedChange={checked => { setBrowserAccess(checked); if (!checked) setNetworkExposure('loopback') }} /></div>
             <p>{t('选择仅允许这台电脑访问，或允许同一局域网中的其他设备通过 HTTPS 访问。', 'Allow access from this computer only, or from other devices on the same local network over HTTPS.')}</p>
           </div>}
+          {page === 5 && <div className="next-onboarding-option next-onboarding-reveal" data-onboarding-experience-program="">
+            <div className="next-onboarding-toggle">
+              <label htmlFor="onboarding-experience-program">{t('加入用户体验改进计划', 'Join User Experience Improvement Program')}</label>
+              <Switch
+                id="onboarding-experience-program"
+                checked={!state.experienceProgramLocked && experienceProgram}
+                disabled={disabled || state.experienceProgramLocked === true}
+                onCheckedChange={setExperienceProgram}
+              />
+            </div>
+            <p>{state.experienceProgramLocked
+              ? t('当前启动环境已强制关闭用户体验改进计划。', 'Disabled by the current environment.')
+              : t('默认开启，用于接收新功能灰测引导与匿名交互统计，不会收集对话内容、代码、本地路径或 API Key。随时可在桌面设置中关闭。',
+                'Enabled by default for cloud feature previews and anonymous interaction metrics. Conversations, code, local paths, and API keys are never collected. You can turn this off anytime in Desktop settings.')}</p>
+          </div>}
         </section>
         <aside className="next-onboarding-panel next-onboarding-reveal" aria-label={steps[page]}>
           {page === 0 && <div className="next-onboarding-wordmark" aria-hidden="true">
-            <span className="next-onboarding-whale" style={{ maskImage: `url("${whaleArtwork}")` }} /><span>NEXT</span>
+            <span key={appIcon} className="next-onboarding-whale" style={{ maskImage: `url("${appIcon === 'classic' ? classicWhaleArtwork : whaleArtwork}")` }} /><span>NEXT</span>
           </div>}
           {page === 1 && <div className="grid w-full gap-3" aria-label={t('插件市场', 'Plugin market')}>
             <RadioGroup aria-label={t('内置插件市场', 'Built-in plugin markets')} className="next-onboarding-choice-group" value={market} disabled={disabled || !marketEnabled} onValueChange={value => { if (marketEnabled) setMarket(value as Market) }}>
@@ -198,7 +243,7 @@ export function Onboarding({ state, locale, bridge }: { state: Pick<DesktopState
           {page === 5 && <div className="next-onboarding-recovery">
             <h2 className="next-onboarding-recovery-title"><LifeBuoy aria-hidden="true" />{t('恢复助手', 'Recovery Assistant')}</h2>
             <ol>
-              <li><strong>{t('打开恢复助手', 'Open the recovery assistant')}</strong><p>{t('托盘菜单 → 恢复助手。也可以在设置的“重启”菜单中选择进入恢复模式，或在桌面设置最底部快速进入。', 'Choose Recovery Assistant in the tray menu, restart into recovery from the Restart menu in Settings, or open it from the bottom of Desktop settings.')}</p></li>
+              <li><strong>{t('打开恢复助手', 'Open the recovery assistant')}</strong><p>{t('托盘菜单 → 恢复助手。也可以在设置的“重启”菜单中选择进入恢复模式，或在桌面设置的“诊断与恢复”中打开。', 'Choose Recovery Assistant in the tray menu, restart into recovery from the Restart menu in Settings, or open it from Diagnostics in Desktop settings.')}</p></li>
               <li><strong>{t('选择恢复方式', 'Choose a recovery option')}</strong><p>{t('尝试临时安全模式、修复 Profile，或回滚到最近成功启动的配置。', 'Try temporary safe mode, repair the Profile, or restore its last successful-start configuration.')}</p></li>
               <li><strong>{t('回到工作中', 'Get back to work')}</strong><p>{t('完成后点击“启动或重试”。仍有问题时，可以导出诊断信息。', 'Choose “Start or retry” when ready. If the issue remains, export diagnostics for help.')}</p></li>
             </ol>

@@ -4,6 +4,16 @@
  * (scripts/verify-desktop-variants.mjs); it stays free of imports because renderer bundles use it.
  */
 
+export const BETA_ON_DEMAND = {
+  sidechat: '@deepseek-ai/dsh-client-ui-sidechat',
+} as const
+
+/** Official experimental Execution Host bundle (SSH remote execution), surfaced in Desktop's Beta plugins group. */
+export const OFFICIAL_ENVIRONMENT_BUNDLE = '@deepseek-ai/dsh-client-ui-exec-host'
+
+/** Official experimental IM bundle (Feishu / Lark, QQ and Telegram bots), shipped by Desktop in Beta plugins. */
+export const OFFICIAL_IM_BUNDLE = '@deepseek-ai/dsh-im-bundle'
+
 /** How the official `@deepseek-ai/dsh-experimental-plugin-market-bundle` presents itself in its locale files. */
 export const OFFICIAL_PLUGIN_INDEX = {
   title: { zh: '自定义插件索引', en: 'Custom plugin indexes' },
@@ -14,19 +24,13 @@ export const OFFICIAL_PLUGIN_INDEX = {
 } as const
 
 /**
- * The official OAR subagent provider, as its locale files present it. Desktop ships it as an optional bundle whose
- * rows are the README's Codex and Claude Code example, with Claude Code accepting file edits instead of running
- * read-only (`patches/dsh-experimental-subagent-oar@<version>.patch`). Each provider row's configuration page offers
- * these launch choices; the shipped one equals the row the patch declares.
+ * The official OAR subagent provider. Desktop ships it as an optional bundle whose rows are the README's Codex and
+ * Claude Code example, with Claude Code accepting file edits instead of running read-only
+ * (`patches/dsh-experimental-subagent-oar@<version>.patch`), and lists it among the Beta plugins. Each provider row's
+ * configuration page offers these launch choices; the shipped one equals the row the patch declares.
  */
 export const OFFICIAL_OAR_SUBAGENTS = {
   bundle: '@deepseek-ai/dsh-experimental-subagent-oar',
-  title: { zh: 'OAR 子智能体', en: 'OAR subagents' },
-  description: {
-    zh: '通过 OAR 向已安装的编程智能体委派任务，并提供 Codex 和 Claude Code 配置。',
-    en: 'Delegate tasks to installed coding agents through OAR, with Codex and Claude Code configurations.',
-  },
-  experimental: true,
   rows: [
     {
       id: 'experimental-subagent-oar-codex',

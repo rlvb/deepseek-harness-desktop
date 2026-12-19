@@ -16,7 +16,7 @@ it('keeps the original tray tool order, direct recovery actions and Profile crea
   const show = vi.fn()
   const menu = desktopMenu(state, 'zh-CN', show, run)
   expect(menu.filter(item => item.type !== 'separator').map(item => item.label)).toEqual([
-    '打开 DSH NEXT', '重新加载界面', '退出并重启', '打开 DSH 终端', '导出诊断信息…', '进入安全模式…',
+    '打开 DSH NEXT', '热重载', '退出并重启', '打开 DSH 终端', '导出诊断信息…', '进入安全模式…',
     'Profile：desktop', '设置…', '恢复助手…', '退出',
   ])
   const profiles = menu.find(item => item.label === 'Profile：desktop')!.submenu
@@ -42,7 +42,7 @@ it('keeps valid escape routes during failure or safe mode and only advertises su
   expect(menu.find(item => item.label === 'Check for updates')!.enabled).toBe(false)
   expect(desktopMenu({ ...state, platform: 'darwin', updates: { phase: 'idle', installable: true } }, 'en', vi.fn(), vi.fn()).some(item => item.label === 'Check for updates')).toBe(true)
   expect(desktopMenu({ ...state, platform: 'freebsd', updates: { phase: 'idle', installable: false } }, 'en', vi.fn(), vi.fn()).some(item => item.label === 'Check for updates')).toBe(false)
-  expect(menu.find(item => item.label === 'Reload Interface')!.enabled).toBe(false)
+  expect(menu.find(item => item.label === 'Hot Reload')!.enabled).toBe(false)
   expect(menu.find(item => item.label === 'Quit and Restart')!.enabled).toBe(false)
   expect(menu.find(item => item.label === 'Exit Safe Mode and Restart…')!.enabled).toBe(false)
   expect(menu.find(item => item.label === 'Settings…')!.enabled).toBe(true)
@@ -60,7 +60,7 @@ it('checks for updates on Linux and hands an available one to the download actio
 })
 
 it('preserves application arguments while replacing one-shot launch modes', () => {
-  const argv = ['/fixture/lib/main.js', '--next-recovery', '--next-safe-mode', '--next-onboarding', '--next-de-elevated', '--next-keep-elevated', '--example=value']
+  const argv = ['/fixture/lib/main.js', '--next-recovery', '--next-safe-mode', '--next-onboarding', '--next-de-elevated', '--next-background', 'dsh://v1/tokens/login', '--next-keep-elevated', '--example=value']
   expect(relaunchArguments(argv, true, true, true)).toEqual(['/fixture/lib/main.js', '--next-keep-elevated', '--example=value', '--next-recovery'])
   expect(relaunchArguments(argv, false, true, true)).toEqual(['/fixture/lib/main.js', '--next-keep-elevated', '--example=value', '--next-safe-mode'])
   expect(relaunchArguments(argv, false, false, true)).toEqual(['/fixture/lib/main.js', '--next-keep-elevated', '--example=value', '--next-onboarding'])

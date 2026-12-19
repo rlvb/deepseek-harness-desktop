@@ -27,7 +27,7 @@ vi.mock('react', async importOriginal => ({
 }))
 import {
   DESKTOP_DIRECTORY_FLOW_PRIORITY, DESKTOP_DIRECTORY_PICKER_GLOBAL, DIRECTORY_FLOW_HOLES, NativeDirectoryFlow,
-  desktopDirectoryPicker, registerDesktopDirectoryPicker, type NativeDirectoryFlowInjected,
+  desktopDirectoryPicker, registerDesktopDirectoryPicker, shadowsHostDirectoryFlow, type NativeDirectoryFlowInjected,
 } from '../src/client/directory-picker.ts'
 
 type FlowProps = DirectoryFlowOwnerProps & NativeDirectoryFlowInjected
@@ -74,7 +74,15 @@ it('reads the Desktop preload bridge only when it exposes a pick call', () => {
   return expect(picker!.pick()).resolves.toBe('/picked')
 })
 
-it('shadows both directory-flow holes below the Host-mounted occupant and withdraws as one effect', async () => {
+it('keeps the Host-mounted flow on Linux, whose system dialog depends on the desktop portal', () => {
+  expect(shadowsHostDirectoryFlow('linux')).toBe(false)
+  expect(shadowsHostDirectoryFlow('darwin')).toBe(true)
+  expect(shadowsHostDirectoryFlow('win32')).toBe(true)
+  // The preload marks every Desktop document; an unmarked one is not known to be a Linux window.
+  expect(shadowsHostDirectoryFlow(undefined)).toBe(true)
+})
+
+it('shadows all directory-flow holes below the Host-mounted occupant and withdraws as one effect', async () => {
   const injections: string[] = []
   const registrations: { name: string; priority?: number; inject?: () => unknown; component: unknown }[] = []
   const disposed: string[] = []
@@ -101,7 +109,7 @@ it('shadows both directory-flow holes below the Host-mounted occupant and withdr
     return dispose
   } } }
   registerDesktopDirectoryPicker(ctx as never, picker)
-  // The sidebar hole waits inside the hero hole's injection: both declarations must be live.
+  // The sidebar hole waits inside the hero hole's injection: all declarations must be live.
   expect(injections).toEqual([...DIRECTORY_FLOW_HOLES])
   expect(registrations.map(entry => [entry.name, entry.priority, entry.component])).toEqual(
     DIRECTORY_FLOW_HOLES.map(name => [name, DESKTOP_DIRECTORY_FLOW_PRIORITY, NativeDirectoryFlow]))

@@ -9,7 +9,8 @@ import { linuxPackageTargets, macApplicationDirectory, macSmokeTarget } from '..
 import { nextMacVerification } from '../scripts/verify-mac-release.ts'
 
 // A one-file inventory stands in for the application's native files.
-vi.mock('../scripts/mac-runtime.ts', () => ({ NEXT_MAC_NATIVE_ENTRIES: [{ arch: 'arm64', path: 'node_modules/fixture-native/bin/uv' }] }))
+vi.mock('../scripts/mac-runtime.ts', async importOriginal => ({ ...await importOriginal<typeof import('../scripts/mac-runtime.ts')>(),
+  nextMacNativeEntries: () => [{ arch: 'arm64', path: 'node_modules/fixture-native/bin/uv' }] }))
 
 type Command = readonly string[]
 
@@ -82,12 +83,12 @@ describe('macOS smoke verification', () => {
     const commands: Command[] = []
     const options = nextMacVerification(false, '/repo/dist/mac-smoke', { DSH_MAC_SMOKE_ARCH: 'arm64', DSH_MAC_SMOKE_TARGET: 'dir' },
       (command, args) => { commands.push([command, ...args]) })
-    const app = '/repo/dist/mac-smoke/mac-arm64/DSH Desktop Beta.app'
+    const app = join('/repo/dist/mac-smoke', 'mac-arm64', 'DSH Desktop Beta.app')
     expect(verifyMacRelease({ ...options, verifyRuntime: () => undefined }).appPath).toBe(app)
     expect(commands.map(([command]) => command)).not.toContain('hdiutil')
-    expect(commands).toContainEqual(['lipo', `${app}/Contents/MacOS/DSH Desktop Beta`, '-verify_arch', 'arm64'])
-    expect(commands).not.toContainEqual(['lipo', `${app}/Contents/MacOS/DSH Desktop Beta`, '-verify_arch', 'x86_64'])
-    expect(commands).toContainEqual(['lipo', `${app}/Contents/Resources/app.asar.unpacked/node_modules/fixture-native/bin/uv`, '-verify_arch', 'arm64'])
+    expect(commands).toContainEqual(['lipo', join(app, 'Contents', 'MacOS', 'DSH Desktop Beta'), '-verify_arch', 'arm64'])
+    expect(commands).not.toContainEqual(['lipo', join(app, 'Contents', 'MacOS', 'DSH Desktop Beta'), '-verify_arch', 'x86_64'])
+    expect(commands).toContainEqual(['lipo', join(app, 'Contents', 'Resources', 'app.asar.unpacked', 'node_modules', 'fixture-native', 'bin', 'uv'), '-verify_arch', 'arm64'])
   })
 
   it('mounts the DMG for a DMG smoke and always for a signed release', () => {
@@ -103,5 +104,19 @@ describe('macOS smoke verification', () => {
     } finally {
       rmSync(dist, { recursive: true, force: true })
     }
+  })
+
+  it('leaves out the Gatekeeper and stapler checks only for a drill build signed without notarization', () => {
+    const commands: Command[] = []
+    const record = (command: string, args: readonly string[]) => { commands.push([command, ...args]) }
+    const dmg = { arch: 'arm64' as const, path: '/repo/dist/mac-release/DSH-Desktop-Beta-2.0.22-beta.2-arm64.dmg' }
+    const drill = nextMacVerification(true, '/repo/dist/mac-release', { DSH_MAC_SKIP_NOTARIZATION: '1' }, record, dmg)
+    drill.run('spctl', ['--assess', '--type', 'execute', '/app'])
+    drill.run('xcrun', ['stapler', 'validate', '/app'])
+    expect(commands).toEqual([])
+    const release = nextMacVerification(true, '/repo/dist/mac-release', {}, record, dmg)
+    release.run('spctl', ['--assess', '--type', 'execute', '/app'])
+    release.run('xcrun', ['stapler', 'validate', '/app'])
+    expect(commands).toEqual([['spctl', '--assess', '--type', 'execute', '/app'], ['xcrun', 'stapler', 'validate', '/app']])
   })
 })

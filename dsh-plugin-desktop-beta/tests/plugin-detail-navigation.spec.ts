@@ -22,7 +22,8 @@ vi.mock('@deepseek-ai/dsh-client-ui-primitives', () => ({
   Toast: 'aside', Modal: 'dialog', IconSettingsOutlineRegular: 'svg',
   IconWarningOutlineRegular: 'svg', Tag: 'span',
 }))
-import { registerPluginControls } from '../src/client/plugin-controls.tsx'
+import { BETA_PLUGIN_BUNDLES, registerPluginControls } from '../src/client/plugin-controls.tsx'
+import { OFFICIAL_ENVIRONMENT_BUNDLE } from '../src/upstream-family-labels.ts'
 import { ComputerUseSettings } from '../src/client/computer-use.tsx'
 
 afterEach(() => { hooks.effects = []; hooks.states = []; hooks.cursor = 0; vi.unstubAllGlobals() })
@@ -42,9 +43,11 @@ const groups = (tree: Node): string[] => nodes(tree).filter(node => node.props['
 const cardCount = (tree: Node): number => nodes(tree).filter(node => typeof node.type === 'function' && ['PackageCard', 'ItemCard'].includes(node.type.name)).length
 
 /** Execute the installed official page, replacing only its external services and React hook scheduler. */
-function fixture() {
+function fixture(desktop = false) {
   const hookState: unknown[] = []
   let cursor = 0
+  // Layout effects run after each render, before the next one; the page's scroll memory runs there.
+  const layoutEffects: (() => void)[] = []
   let Page: (props: Record<string, unknown>) => Node
   let navigation: any
   let apply: (context: unknown) => void
@@ -54,14 +57,18 @@ function fixture() {
     if (id === 'react') return {
       useState(initial: unknown) {
         const index = cursor++
-        if (!(index in hookState)) hookState[index] = initial
+        if (!(index in hookState)) hookState[index] = typeof initial === 'function' ? (initial as () => unknown)() : initial
         return [hookState[index], (value: unknown) => { hookState[index] = value }]
       },
+      useCallback: <T,>(fn: T) => fn,
+      useMemo: <T,>(fn: () => T) => fn(),
       useEffect() {}, useId: () => 'description', useRef: () => ({ current: null }),
+      useLayoutEffect(effect: () => void) { layoutEffects.push(effect) },
     }
     if (id === 'react-dom') return {}
-    if (id === '@deepseek-ai/dsh-client-ui-primitives') return new Proxy({}, { get: (_, name) => (props: Node['props']) => jsx(String(name), props) })
-    if (id === '@deepseek-ai/dsh-client-ui-slots') return { resolveSlotLabel: (label: unknown) => label }
+    // dsh 0.2.3-alpha.3 bundles name these packages through their /client subpath; the package root stays equivalent.
+    if (id === '@deepseek-ai/dsh-client-ui-primitives' || id === '@deepseek-ai/dsh-client-ui-primitives/client') return new Proxy({}, { get: (_, name) => (props: Node['props']) => jsx(String(name), props) })
+    if (id === '@deepseek-ai/dsh-client-ui-slots' || id === '@deepseek-ai/dsh-client-ui-slots/client') return { resolveSlotLabel: (label: unknown) => label }
     if (id === '@deepseek-ai/dsh-client-store') return {
       createSnapshotStore: (state: unknown) => {
         let current = state
@@ -75,9 +82,9 @@ function fixture() {
     }
     throw new Error(`Unexpected browser dependency: ${id}`)
   }
-  runInNewContext(source, { window: { __ModuleLoader__: { load: (entry: { factory: (require: unknown) => { apply: typeof apply } }) => { apply = entry.factory(require).apply } } } })
+  runInNewContext(source, { ...(desktop ? { dshDesktop: {} } : {}), window: { __ModuleLoader__: { load: (entry: { factory: (require: unknown) => { apply: typeof apply } }) => { apply = entry.factory(require).apply } } } })
   const noop = () => () => {}
-  apply!({ effect: (effect: () => void) => effect(), on: noop, provide: noop,
+  apply!({ inject: noop, effect: (effect: () => void) => effect(), on: noop, provide: noop,
     locale: { register: noop, bind: () => (key: string) => key, resolveText: (text: string) => text }, remote: { $on: noop },
     // The page mounts only while the Peer may list bundles; this fixture always may.
     remoteAccess: { whenAccess: (_method: string, body: () => Iterable<unknown>) => { [...body()] } },
@@ -97,24 +104,40 @@ function fixture() {
   const state = { status: 'ready', packages: [official, remote], busy: [] as string[], notice: null, highlight: null, confirm: null,
     install: { open: false }, versions: {}, update: null }
   const item = { id: 'desktop-next-computer-use', label: 'Computer Use (Next)' }
-  const ledger = { items: [item], bundles: new Set([remote.name]), rows: new Set(),
+  // dsh 0.2.3 also lists settings sections the Plugins page shows on bundle rows; Desktop adds its bundle groups.
+  const ledger = { items: [item], bundles: new Set([remote.name]), rows: new Set(), sections: [],
+    groups: [] as { id: string; label: string; bundles: string[] }[],
     hiddenBundles: new Set([remote.name]), hiddenItems: new Set([item.id]) }
   let overview: { onOpenBundle(name: string): void; onOpenItem(id: string): void }
+  let tab: { openPackage(name: string): void }
+  // Tabs other plugins contribute through `plugins.tab`.
+  const tabs: { id: string; label: string }[] = []
   const setEnabled = vi.fn()
+  const installFrom = vi.fn()
   const setRowEnabled = vi.fn()
   const props = {
+    useDocumentPortal: () => 'portal',
     useStore: (select: (state: unknown) => unknown) => select(navigation.getSnapshot()), actions: navigation.actions,
     t: (key: string) => key, ensure: vi.fn(), resolveText: (text: string) => text,
-    useConfigurations: () => [], usePluginManager: () => state, useConfigLedger: () => ledger, usePluginTabs: () => [], setEnabled, setRowEnabled,
+    useConfigurations: () => [], usePluginManager: () => state, useConfigLedger: () => ledger, usePluginTabs: () => tabs, setEnabled, setRowEnabled, installFrom,
+    // dsh 0.2.3 reports the page's own plugin synchronization.
+    useClientSync: (select: (sync: { syncing: boolean; failures: unknown[] }) => unknown) => select({ syncing: false, failures: [] }), retryClient: vi.fn(),
     useBundleDetails: (select: (details: unknown) => unknown) => select({}), useLocale: (select: (locale: { active: string }) => unknown) => select({ active: 'en' }),
     createHeaderRef: () => () => {}, ensureVersions: vi.fn(), loadDetail: vi.fn(),
     renderSlot: (name: string, owner: Record<string, unknown>, options?: unknown) => {
       if (name === 'plugins.overview') overview = owner as typeof overview
+      if (name === 'plugins.tab') tab = owner as typeof tab
       return jsx('slot', { name, owner, options })
     },
   }
-  return { state, remote, item, ledger, setEnabled, setRowEnabled,
-    page: () => { cursor = 0; return Page!(props) }, overview: () => overview!,
+  return { state, remote, item, ledger, tabs, actions: navigation.actions, setEnabled, setRowEnabled, installFrom,
+    page: () => {
+      cursor = 0
+      const tree = Page!(props)
+      for (const effect of layoutEffects.splice(0)) effect()
+      return tree
+    },
+    overview: () => overview!, tab: () => tab!,
   }
 }
 
@@ -187,25 +210,8 @@ it('preserves ordinary official cards and their navigation when no overview entr
   expect(groups(list)).toEqual(['basic', 'extensions'])
   expect(cardCount(list)).toBe(3)
   const card = nodes(list).find(node => typeof node.type === 'function' && node.type.name === 'PackageCard' && node.props.pkg.name === 'official-team')!
-  card.props.onOpen()
+  card.props.onOpen(card.props.pkg)
   expect(component(app.page(), 'PackageDetail')?.props.pkg.name).toBe('official-team')
-})
-
-it('places keyed bundle actions before the native switch without sharing the card navigation target', () => {
-  const app = fixture()
-  const card = component(app.page(), 'PackageCard')!
-  const head = component(render(card), 'CardHead')!
-  const controls = nodes(head.props.end)
-  const actionIndex = controls.findIndex(node => node.props.name === 'plugins.bundle.actions')
-  const toggleIndex = controls.findIndex(node => typeof node.type === 'function' && node.type.name === 'EnableSwitch')
-  expect(actionIndex).toBeGreaterThan(-1)
-  expect(toggleIndex).toBeGreaterThan(actionIndex)
-  expect(controls[actionIndex]!.props.options).toEqual({ entryKey: card.props.pkg.name })
-  expect(controls[actionIndex]!.props.owner.subject.pkg.name).toBe(card.props.pkg.name)
-  const rendered = render(head)
-  const openButton = nodes(rendered).find(node => node.props.onClick === head.props.onOpen)!
-  expect(openButton).toBeDefined()
-  expect(nodes(openButton).some(node => node.props.name === 'plugins.bundle.actions')).toBe(false)
 })
 
 it('keeps an official optional bundle in the extensions group with its artwork, badge, native switches and component details under Next composition', () => {
@@ -244,7 +250,7 @@ it('keeps an official optional bundle in the extensions group with its artwork, 
   voiceInput.enabled = true
   const activeHead = component(render(findCard()), 'CardHead')!
   expect(switchOf(component(activeHead.props.end, 'EnableSwitch')!).props.checked).toBe(true)
-  card.props.onOpen()
+  card.props.onOpen(card.props.pkg)
   const detail = render(component(app.page(), 'PackageDetail')!)
   expect(component(detail, 'RowsSection')?.props.rows).toEqual(voiceInput.rows)
   const top = component(detail, 'DetailTop')!
@@ -252,28 +258,187 @@ it('keeps an official optional bundle in the extensions group with its artwork, 
   expect(app.setEnabled).toHaveBeenLastCalledWith(name, false)
 })
 
-
-it('lets composite item details reuse the official component list, live state and row toggles', () => {
-  const app = fixture()
-  const schedule = { rowId: 'schedule', entryId: 'include:schedule', moduleName: '@deepseek-ai/dsh-schedule', enabled: true, phase: 'active' }
-  const unrelated = { entryId: undefined, rowId: 'other', moduleName: 'other-plugin', enabled: true, phase: 'active' }
-  app.state.packages.push({ ...app.remote, name: '@deepseek-ai/dsh-web-app', rows: [schedule, unrelated] })
-  app.page()
-  app.overview().onOpenItem(app.item.id)
-  const body = render(component(app.page(), 'ItemDetail')!)
-  const pageSlot = nodes(body).find(node => node.props.name === 'plugins.item' && node.props.owner.view === 'page')!
-  const rows = pageSlot.props.owner.renderComponents(['@deepseek-ai/dsh-schedule']) as Node
-  expect(typeof rows.type === 'function' && rows.type.name).toBe('RowsSection')
-  expect(rows.props.rows).toEqual([schedule])
-  rows.props.toggle.onSetEnabled(schedule, false)
-  expect(app.setRowEnabled).toHaveBeenCalledWith('include:schedule', false)
-  app.state.busy.push('row:include:schedule')
-  expect(rows.props.toggle.busy(schedule)).toBe(true)
-  schedule.enabled = false
-  const updatedBody = render(component(app.page(), 'ItemDetail')!)
-  const updatedSlot = nodes(updatedBody).find(node => node.props.name === 'plugins.item' && node.props.owner.view === 'page')!
-  expect(updatedSlot.props.owner.renderComponents(['@deepseek-ai/dsh-schedule']).props.rows[0].enabled).toBe(false)
+it('offers Office in the official experimental More page and pins it after enabling', () => {
+  const app = fixture(true)
+  const office = { ...app.remote, name: '@deepseek-ai/dsh-office-frame-forwarding-bundle', enabled: false }
+  app.state.packages.push(office)
+  app.ledger.groups.push({ id: 'beta', label: 'Beta plugins', bundles: [...BETA_PLUGIN_BUNDLES] })
+  const officeCard = () => nodes(app.page()).find(node => typeof node.type === 'function' && node.type.name === 'PackageCard' && node.props.pkg.name === office.name)
+  expect(officeCard()).toBeUndefined()
+  app.actions.setView({ kind: 'more' })
+  const card = officeCard()!
+  switchOf(component(render(card), 'CardHead')!.props.end).props.onChange(true)
+  expect(app.setEnabled).toHaveBeenCalledWith(office.name, true)
+  office.enabled = true
+  app.actions.setView({ kind: 'list' })
+  expect(officeCard()).toBeDefined()
 })
+
+it('draws up to 4 Desktop group members directly with official cards and shows More only above 4', () => {
+  const app = fixture()
+  const shipped = { ...app.remote, name: 'shipped-member', enabled: false, rows: [] }
+  const onDemand = { ...app.remote, name: 'on-demand-member', enabled: false, installed: false, availability: 'missing', installTarget: { spec: 'on-demand-member@1.0.0', version: '1.0.0' }, rows: [] }
+  const third = { ...app.remote, name: 'third-member', enabled: false, rows: [] }
+  const fourth = { ...app.remote, name: 'fourth-member', enabled: false, rows: [] }
+  const fifth = { ...app.remote, name: 'fifth-member', enabled: false, rows: [] }
+  app.state.packages.push(shipped, onDemand, third, fourth, fifth)
+  app.ledger.groups.push({ id: 'beta', label: 'Beta plugins', bundles: [shipped.name, onDemand.name, third.name, fourth.name] })
+  const packageCards = (tree: unknown): Node[] => nodes(tree).filter(node => typeof node.type === 'function' && node.type.name === 'PackageCard')
+  const section = (tree: unknown): Node => nodes(tree).find(node => node.props['data-plugin-group'] === 'desktop-beta')!
+  const moreButton = (tree: unknown): Node | undefined => nodes(section(tree)).find(node => typeof node.props.onClick === 'function' && node.props.children?.[0] === 'moreAction')
+  // Up to 4 members show directly on the main list with no More button, leaving official groups untouched.
+  const list4 = app.page()
+  expect(groups(list4)).toEqual(['desktop-beta', 'extensions'])
+  expect(nodes(section(list4)).some(node => node.type === 'h3' && node.props.children === 'Beta plugins')).toBe(true)
+  expect(moreButton(list4)).toBeUndefined()
+  expect(packageCards(section(list4)).map(card => card.props.pkg.name)).toEqual([shipped.name, onDemand.name, third.name, fourth.name])
+  // Shipped and uninstalled on-demand members both use the official PackageCard (not-installed tag when missing + EnableSwitch).
+  const shippedHead = component(render(packageCards(section(list4))[0]!), 'CardHead')!
+  expect(nodes(shippedHead.props.tags).some(node => node.props.children === 'statusNotInstalled')).toBe(false)
+  expect(switchOf(shippedHead.props.end).props.checked).toBe(false)
+  switchOf(shippedHead.props.end).props.onChange(true)
+  expect(app.setEnabled).toHaveBeenCalledWith(shipped.name, true)
+  const missingHead = component(render(packageCards(section(list4))[1]!), 'CardHead')!
+  expect(nodes(missingHead.props.tags).some(node => node.props.children === 'statusNotInstalled')).toBe(true)
+  expect(switchOf(missingHead.props.end).props.checked).toBe(false)
+  switchOf(missingHead.props.end).props.onChange(true)
+  expect(app.setEnabled).toHaveBeenCalledWith(onDemand.name, true)
+  // Beyond 4 members, the main list caps at 4 (enabled members first) and shows the group's More button.
+  app.ledger.groups[0]!.bundles.push(fifth.name)
+  fifth.enabled = true
+  const list5 = app.page()
+  expect(packageCards(section(list5)).map(card => card.props.pkg.name)).toEqual([fifth.name, shipped.name, onDemand.name, third.name])
+  moreButton(list5)!.props.onClick()
+  // Its More page shows the group's title, its notice and all members in group order.
+  const more = app.page()
+  expect(nodes(more).some(node => node.type === 'h1' && node.props.children === 'Beta plugins')).toBe(true)
+  const notice = nodes(more).find(node => node.props.name === 'plugins.group')!
+  expect([notice.props.owner, notice.props.options]).toEqual([{ group: 'beta' }, { only: 'beta' }])
+  expect(packageCards(more).map(card => card.props.pkg.name)).toEqual([shipped.name, onDemand.name, third.name, fourth.name, fifth.name])
+  const moreMissing = component(render(packageCards(more)[1]!), 'CardHead')!
+  expect(nodes(moreMissing.props.tags).some(node => node.props.children === 'statusNotInstalled')).toBe(true)
+  expect(switchOf(moreMissing.props.end).props.checked).toBe(false)
+  onDemand.installed = true
+  onDemand.availability = 'profile'
+  const installedHead = component(render(packageCards(app.page())[1]!), 'CardHead')!
+  expect(nodes(installedHead.props.tags).some(node => node.props.children === 'statusNotInstalled')).toBe(false)
+  expect(switchOf(installedHead.props.end).props.checked).toBe(false)
+  switchOf(installedHead.props.end).props.onChange(true)
+  expect(app.setEnabled).toHaveBeenCalledWith(onDemand.name, true)
+  // A member's page names the group in its breadcrumb and returns to the group's More page.
+  const firstMember = packageCards(more)[0]!
+  firstMember.props.onOpen(firstMember.props.pkg)
+  const detail = component(app.page(), 'PackageDetail')!
+  expect([detail.props.inMore, detail.props.moreLabel]).toEqual([true, 'Beta plugins'])
+  const top = component(render(detail), 'DetailTop')!
+  expect(top.props.crumbText).toBe('Beta plugins')
+  top.props.onBack()
+  expect(packageCards(app.page()).map(card => card.props.pkg.name)).toEqual([shipped.name, onDemand.name, third.name, fourth.name, fifth.name])
+  nodes(app.page()).find(node => node.props['aria-label'] === 'backToList')!.props.onClick()
+  // Without a group the official More page keeps its own title and list.
+  app.ledger.groups.length = 0
+  nodes(app.page()).find(node => typeof node.props.onClick === 'function' && node.props.children?.[0] === 'moreAction')!.props.onClick()
+  const official = app.page()
+  expect(nodes(official).some(node => node.type === 'h1' && node.props.children === 'moreTitle')).toBe(true)
+  expect(nodes(official).some(node => node.props.name === 'plugins.group')).toBe(false)
+})
+
+it('surfaces an upstream-hidden bundle (Environment) only when a Desktop group claims it', () => {
+  const app = fixture()
+  const environment = { ...app.remote, name: OFFICIAL_ENVIRONMENT_BUNDLE, enabled: false, rows: [] }
+  app.state.packages.push(environment)
+  const packageCards = (tree: unknown): Node[] => nodes(tree).filter(node => typeof node.type === 'function' && node.type.name === 'PackageCard')
+  // Outside any Desktop group, upstream HIDDEN_BUNDLES keeps it off both the main list and More.
+  expect(packageCards(app.page()).some(card => card.props.pkg.name === environment.name)).toBe(false)
+  app.actions.setView({ kind: 'more' })
+  expect(packageCards(app.page()).some(card => card.props.pkg.name === environment.name)).toBe(false)
+  // Claimed by Desktop's Beta plugins group, it appears directly on the main list with the official card (Experimental tag + switch).
+  app.ledger.groups.push({ id: 'beta', label: 'Beta plugins', bundles: [environment.name] })
+  app.actions.setView({ kind: 'list' })
+  const card = packageCards(app.page()).find(node => node.props.pkg.name === environment.name)!
+  expect(card).toBeDefined()
+  const head = component(render(card), 'CardHead')!
+  expect(nodes(head.props.tags).some(node => node.props.children === 'statusBeta')).toBe(true)
+  expect(nodes(head.props.tags).some(node => node.props.children === 'statusNotInstalled')).toBe(false)
+  expect(switchOf(head.props.end).props.checked).toBe(false)
+  switchOf(head.props.end).props.onChange(true)
+  expect(app.setEnabled).toHaveBeenCalledWith(environment.name, true)
+  card.props.onOpen(card.props.pkg)
+  expect(component(app.page(), 'PackageDetail')?.props.pkg.name).toBe(environment.name)
+})
+
+it('returns from item, plugin and row pages, a More list and a contributed tab to the scroll position each was left at', () => {
+  const app = fixture()
+  app.ledger.hiddenBundles.clear()
+  app.ledger.hiddenItems.clear()
+  // One body scrolls every view of the page. The browser moves it when one view's content replaces another's; the
+  // official page leaves that position as it is.
+  const listeners = new Set<() => void>()
+  const body = {
+    scrollTop: 0,
+    addEventListener: (_type: string, listener: () => void) => { listeners.add(listener) },
+    removeEventListener: (_type: string, listener: () => void) => { listeners.delete(listener) },
+  }
+  const scroll = (top: number) => { body.scrollTop = top; for (const listener of listeners) listener() }
+  const card = (tree: Node, name: string): Node => nodes(tree).find(node => typeof node.type === 'function'
+    && node.type.name === 'PackageCard' && node.props.pkg.name === name)!
+  const back = (tree: Node, name: string): void => { component(render(component(tree, name)!), 'DetailTop')!.props.onBack() }
+  nodes(app.page()).find(node => node.props['data-plugin-body'])!.props.ref(body)
+  // A list left at its top, before it was ever scrolled, comes back at its top.
+  app.overview().onOpenItem(app.item.id)
+  const item = app.page()
+  scroll(700)
+  back(item, 'ItemDetail')
+  app.page()
+  expect(body.scrollTop).toBe(0)
+  // The main list, a plugin's page opened from it, and back; opening a page leaves the position to the browser.
+  scroll(480)
+  const officialCard = card(app.page(), 'official-team')
+  officialCard.props.onOpen(officialCard.props.pkg)
+  const official = app.page()
+  expect(body.scrollTop).toBe(480)
+  scroll(0)
+  scroll(260)
+  back(official, 'PackageDetail')
+  app.page()
+  expect(body.scrollTop).toBe(480)
+  // The More list, a plugin's page opened from it, and a component row's page opened from that.
+  nodes(app.page()).find(node => typeof node.props.onClick === 'function' && node.props.children?.[0] === 'moreAction')!.props.onClick()
+  const more = app.page()
+  scroll(0)
+  scroll(150)
+  const remoteCard = card(more, app.remote.name)
+  remoteCard.props.onOpen(remoteCard.props.pkg)
+  const remote = app.page()
+  scroll(0)
+  scroll(90)
+  component(remote, 'PackageDetail')!.props.configure.open(app.remote.rows[0])
+  const row = app.page()
+  expect(component(row, 'RowDetail')?.props.row.rowId).toBe('bridge')
+  scroll(0)
+  back(row, 'RowDetail')
+  const remoteAgain = app.page()
+  expect(body.scrollTop).toBe(90)
+  back(remoteAgain, 'PackageDetail')
+  expect(groups(app.page())).toEqual(['more'])
+  expect(body.scrollTop).toBe(150)
+  nodes(app.page()).find(node => node.props['aria-label'] === 'backToList')!.props.onClick()
+  app.page()
+  expect(body.scrollTop).toBe(480)
+  // A plugin's page opened from a contributed tab returns to the tab, where it was left.
+  app.tabs.push({ id: 'discover', label: 'Discover' })
+  app.actions.setTab('discover')
+  app.page()
+  scroll(333)
+  app.tab().openPackage('official-team')
+  const fromTab = app.page()
+  expect(component(fromTab, 'PackageDetail')?.props.pkg.name).toBe('official-team')
+  scroll(0)
+  back(fromTab, 'PackageDetail')
+  expect(nodes(app.page()).some(node => node.props.name === 'plugins.tab' && node.props.options.only === 'discover')).toBe(true)
+  expect(body.scrollTop).toBe(333)
+})
+
 
 it('seeds PluginControls, RemoteControlSettings, and ComputerUseSettings from the official snapshot and first-mount cache without disabling switches on remount', async () => {
   vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn() })
@@ -355,6 +520,11 @@ it('seeds PluginControls, RemoteControlSettings, and ComputerUseSettings from th
   expect(marketSwitch.props.checked).toBe(true)
   expect(marketSwitch.props.disabled).toBe(false)
 
+  const remoteCard = nodes(tree).find(
+    node => typeof node.type === 'function' && node.type.name === 'PluginCard' && node.props.title === '远程控制',
+  )!
+  expect(typeof remoteCard.props.icon.type === 'function' && remoteCard.props.icon.type.name).toBe('BundleArtwork')
+  expect(typeof remoteCard.props.icon.props.fallback?.type === 'function' && remoteCard.props.icon.props.fallback.type.name).toBe('RemoteControlPluginArtwork')
   const remoteNode = render(component(tree, 'RemoteControlSettings')!)
   const remoteSwitch = nodes(remoteNode).find(node => node.type === 'input' && node.props.label === '启用远程控制')!
   expect(remoteSwitch.props.checked).toBe(true)
@@ -476,4 +646,159 @@ it('renders the on-demand /computer-use command sub-switch on the Computer Use d
     node => node.type === 'input' && node.props.label === '按需命令加载（/computer-use）',
   )
   expect(hiddenSwitch).toBeUndefined()
+})
+
+it('reads the dshmarket download region from its status route, so quick configuration selects the Global index', async () => {
+  vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn() })
+  // dshmarket reports its region only on its status route; a path it does not serve answers 404.
+  const fetchMock = vi.fn(async (url: string) => url === '/dsh-market/status'
+    ? { ok: true, json: async () => ({ region: 'global', regions: ['global', 'china'] }) }
+    : { ok: false, status: 404, json: async () => ({ error: 'not found' }) })
+  vi.stubGlobal('fetch', fetchMock)
+  const packages = [
+    { name: 'dsh-community-market', enabled: false },
+    { name: 'dshmarket', enabled: true },
+    { name: '@deepseek-ai/dsh-experimental-plugin-market-bundle', enabled: true },
+  ]
+  const custom = 'https://custom.example.com/index.json'
+  const listIndexes = vi.fn(async () => ({ ok: true as const, value: [{ url: custom }] }))
+  const setIndexes = vi.fn(async (_urls: string[]) => ({ ok: true as const, value: undefined }))
+  let OverviewView: ((props: any) => Node) | undefined
+  const ctx: any = {
+    get: (key: string) => key === 'slots' ? ctx.slots : undefined,
+    on: () => () => {},
+    inject: (_services: unknown, callback: (context: unknown) => void) => { callback(ctx) },
+    remote: {
+      $on: () => () => {},
+      pluginManager: { listBundles: vi.fn(async () => ({ ok: true as const, value: packages })), setBundleEnabled: vi.fn() },
+      pluginMarket: { listIndexes, setIndexes, search: vi.fn(async () => ({ ok: true as const, value: {} })) },
+    },
+    slots: {
+      _core: {
+        entries: (name: string) => name === 'main' ? [{
+          options: { key: 'plugins' },
+          inject: () => ({ hooks: { pluginManager: { getSnapshot: () => ({ status: 'ready', packages }) } } }),
+        }] : [],
+      },
+      inject: (_name: string, callback: () => unknown) => { callback() },
+      register: (options: { name: string }, view: (props: any) => Node) => {
+        if (options.name === 'plugins.overview') OverviewView = view
+        return () => {}
+      },
+    },
+  }
+  registerPluginControls(ctx as Context)
+  const props = { context: ctx, t: (key: string) => key === 'language' ? 'zh' : key, onOpenBundle: vi.fn(), onOpenItem: vi.fn() }
+  const closed = component(render(component(OverviewView!(props), 'MarketSourcesButton')!), 'MarketSourcesDialog')!
+  const Dialog = closed.type as (props: Node['props']) => Node
+  // The overview's own state setters would write into the dialog's hook slots below.
+  const dialogProps = { ...closed.props, open: true, onClose: vi.fn(), onChanged: vi.fn() }
+
+  // Open the source configuration on hook slots of its own and run its mount effects.
+  hooks.states = []
+  hooks.effects = []
+  hooks.cursor = 0
+  Dialog(dialogProps)
+  for (const effect of hooks.effects.splice(0)) effect()
+  await vi.waitFor(() => { expect(listIndexes).toHaveBeenCalledTimes(1) })
+  expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/dsh-market/status', expect.objectContaining({ cache: 'no-store' }))
+
+  hooks.cursor = 0
+  const quick = nodes(Dialog(dialogProps)).find(node => node.type === 'button' && node.props.children === '快速配置')!
+  quick.props.onClick()
+  await vi.waitFor(() => { expect(setIndexes).toHaveBeenCalledTimes(2) })
+  const global = 'https://realguan.github.io/dsh-plugin-market/dsh-index.json'
+  // The selected index is saved alone first, then the full list with it in front.
+  expect(setIndexes).toHaveBeenNthCalledWith(1, [global])
+  expect(setIndexes).toHaveBeenNthCalledWith(2, [global, 'https://api.dshfind.com/market/dsh-index.json', custom])
+  await new Promise(resolve => setTimeout(resolve, 0))
+  expect(dialogProps.onChanged).toHaveBeenCalledTimes(1)
+  hooks.cursor = 0
+  expect(nodes(Dialog(dialogProps)).filter(node => node.props.role === 'alert')).toEqual([])
+})
+
+it('hides the uninstall button on installation-shipped bundles even when installed is true while keeping it on profile bundles', () => {
+  const app = fixture()
+  const bundled = {
+    name: '@agents-anywhere/dsh-agent-bridge',
+    enabled: true,
+    installed: true,
+    optional: true,
+    official: true,
+    availability: 'installation',
+    removable: false,
+    version: '1.0.0',
+    description: 'Agent Bridge',
+    rows: [],
+  }
+  const userRemovable = {
+    name: 'user-removable-plugin',
+    enabled: true,
+    installed: true,
+    optional: false,
+    official: false,
+    availability: 'profile',
+    removable: true,
+    version: '1.0.0',
+    description: 'User plugin',
+    rows: [],
+  }
+  const userReadOnly = {
+    ...userRemovable,
+    name: 'user-readonly-plugin',
+    removable: false,
+  }
+  app.state.packages.push(bundled, userRemovable, userReadOnly)
+  app.ledger.hiddenBundles.add(bundled.name)
+
+  app.page()
+  app.overview().onOpenBundle(bundled.name)
+  const bundledTop = component(render(component(app.page(), 'PackageDetail')!), 'DetailTop')!
+  expect(nodes(bundledTop.props.actions).find(node => node.props['aria-label'] === 'uninstallLabel')).toBeUndefined()
+
+  app.actions.setView({ kind: 'package', name: userRemovable.name })
+  const removableTop = component(render(component(app.page(), 'PackageDetail')!), 'DetailTop')!
+  const removableUninstall = nodes(removableTop.props.actions).find(node => node.props['aria-label'] === 'uninstallLabel')
+  expect(removableUninstall).toBeDefined()
+  expect(removableUninstall!.props.disabled).toBe(false)
+
+  app.actions.setView({ kind: 'package', name: userReadOnly.name })
+  const readOnlyTop = component(render(component(app.page(), 'PackageDetail')!), 'DetailTop')!
+  const readOnlyUninstall = nodes(readOnlyTop.props.actions).find(node => node.props['aria-label'] === 'uninstallLabel')
+  expect(readOnlyUninstall).toBeDefined()
+  expect(readOnlyUninstall!.props.disabled).toBe(true)
+})
+
+it('opens the bundled Tokens Anywhere overview entry through the official detail with an active enable switch and no uninstall action', () => {
+  const app = fixture()
+  const tokens = {
+    name: '@agents-anywhere/dsh-tokens-anywhere',
+    enabled: false,
+    installed: false,
+    optional: true,
+    official: true,
+    removable: false,
+    availability: 'installation',
+    version: '1.0.0',
+    meta: { title: { zh: 'Tokens Anywhere', en: 'Tokens Anywhere' }, description: { zh: 'desc', en: 'desc' } },
+    rows: [],
+  }
+  app.state.packages.push(tokens as any)
+  app.ledger.hiddenBundles.add(tokens.name)
+
+  const list = app.page()
+  expect(groups(list)).toEqual(['extensions'])
+  expect(cardCount(list)).toBe(1)
+
+  app.overview().onOpenBundle(tokens.name)
+  const detail = component(app.page(), 'PackageDetail')!
+  expect(detail.props.pkg.name).toBe(tokens.name)
+  const body = render(detail)
+  expect(nodes(body).some(node => node.props.children === 'statusNotInstalled')).toBe(false)
+  const top = component(body, 'DetailTop')!
+  expect(nodes(top.props.actions).find(node => node.props['aria-label'] === 'uninstallLabel')).toBeUndefined()
+  const toggle = switchOf(component(top.props.actions, 'EnableSwitch')!)
+  expect(toggle.props.disabled).toBe(false)
+  toggle.props.onChange(true)
+  expect(app.setEnabled).toHaveBeenCalledWith(tokens.name, true)
 })

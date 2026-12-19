@@ -8,6 +8,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { WebContentsView, session, shell, type Session, type View, type WebFrameMain } from 'electron'
 import type { PlatformSession } from '@deepseek-ai/dsh-deepseek-account'
 import { PLATFORM_IPC, type PlatformLocale } from './platform-ipc.ts'
+import type { DesktopPlatformAccountOs } from './upstream-family.ts'
 
 /** Bounds in desktop content coordinates, supplied by the owned application renderer. */
 export interface PlatformBounds { x: number; y: number; width: number; height: number }
@@ -37,8 +38,8 @@ type PlatformOwner = Pick<EventEmitter, 'on' | 'removeListener'> & {
 
 type PlatformSender = { sender: object; senderFrame: Pick<WebFrameMain, 'url'> | null }
 
-/** The official client identity headers; the account package also loads Cordis and the model layer, so the first page loads it, not shell startup. */
-type PlatformHeaders = Pick<typeof import('@deepseek-ai/dsh-deepseek-account'), 'mergePlatformCookies' | 'platformClientHeaders'>
+/** Official client identity headers from the lightweight metadata entry point. */
+type PlatformHeaders = Pick<typeof import('@deepseek-ai/dsh-deepseek-account/client-metadata'), 'mergePlatformCookies' | 'platformClientHeaders'>
 
 /** Native view and its credential snapshot are discarded together. */
 export class DesktopPlatformView {
@@ -58,7 +59,7 @@ export class DesktopPlatformView {
    * @param clientVersion - the dsh release beside this shell, which the official client reports as its own version; undefined refuses every page.
    */
   constructor(private readonly preload: string, private readonly getLocale: () => PlatformLocale,
-    private readonly platform: 'darwin' | 'win32' | null, private readonly clientVersion: string | undefined) {}
+    private readonly platform: DesktopPlatformAccountOs | null, private readonly clientVersion: string | undefined) {}
 
   /** @param next - private Host credentials; identity enrichment preserves an already open temporary document. */
   setSession(next: PlatformSession | null): void {
@@ -112,7 +113,7 @@ export class DesktopPlatformView {
     let client: PlatformHeaders
     try {
       // Sanitize persisted authentication even after an unclean previous process exit.
-      [failure, client] = await Promise.all([this.cleanStorage(browserSession), this.headers ??= import('@deepseek-ai/dsh-deepseek-account')])
+      [failure, client] = await Promise.all([this.cleanStorage(browserSession), this.headers ??= import('@deepseek-ai/dsh-deepseek-account/client-metadata')])
     } catch (error) {
       if (generation === this.generation) this.close()
       throw error

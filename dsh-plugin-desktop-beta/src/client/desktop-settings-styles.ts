@@ -19,6 +19,7 @@ const CSS = `
 }
 .dshDesktopSettingsHeader h2 { font-size: 22px; line-height: 1.35; }
 .dshDesktopSettingsGroup h3 { font-size: 16px; line-height: 1.4; }
+.dshDesktopSettings .dshDesktopSettingsGroup h3 { font-size: 13px; line-height: 22px; font-weight: 500; }
 .dshDesktopSettingsHeader p,
 .dshDesktopSettingsGroupIntro,
 .dshDesktopSettingsHint {
@@ -30,10 +31,46 @@ const CSS = `
 .dshDesktopSettingsGroup {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding-top: 16px;
-  border-top: 0.5px solid var(--dsw-alias-border-l2);
+  gap: 10px;
+  min-width: 0;
 }
+.dshDesktopSettingsCard {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 0 16px;
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke, var(--dsw-alias-border-l2));
+  border-radius: var(--dsw-radius-xl, 16px);
+  background: var(--dsw-alias-settings-card-fill, var(--dsw-alias-bg-layer-2));
+}
+.dshDesktopSettingsCard:empty { display: none; }
+.dshDesktopSettingsCard > :first-child { --desktop-card-space-before: 16px; }
+.dshDesktopSettingsCard > :last-child { --desktop-card-space-after: 16px; }
+.dshDesktopSettingsCard > :not(.dshDesktopSettingsToggleRow, .dshDesktopSettingsMaterialField, .dshDesktopSettingsUpdateRow, .dshDesktopSettingsExpandableGroup) {
+  margin-block: var(--desktop-card-space-before, 8px) var(--desktop-card-space-after, 8px);
+}
+/* The official SegmentedTabs at the Plugins page's width rules; a label that cannot fit ends in an ellipsis. */
+.dshDesktopSettingsTabs {
+  align-self: flex-start;
+  box-sizing: border-box;
+  width: fit-content;
+  min-width: 240px;
+  max-width: 100%;
+}
+.dshDesktopSettingsTabs [role="tab"] { min-width: 0; }
+.dshDesktopSettingsTabLabel {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dshDesktopSettingsTabPanel {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  min-width: 0;
+}
+.dshDesktopSettingsTabPanel[hidden] { display: none; }
 .dshDesktopSettingsList { display: grid; gap: 8px; }
 .dshDesktopSettingsChoice {
   display: flex;
@@ -66,22 +103,10 @@ const CSS = `
   border-radius: 0;
   background: transparent;
 }
-.dshDesktopSettingsGroup > :is(.dshDesktopSettingsToggleRow, .dshDesktopSettingsMaterialField, .dshDesktopSettingsUpdateRow):first-child,
-.dshDesktopSettingsGroup > .dshDesktopSettingsExpandableGroup:first-child > .dshDesktopSettingsToggleRow:first-child {
-  padding-top: 0;
-}
-.dshDesktopSettingsGroup > :is(.dshDesktopSettingsToggleRow, .dshDesktopSettingsMaterialField, .dshDesktopSettingsUpdateRow):has(+ .dshDesktopSettingsHint:last-child),
-.dshDesktopSettingsGroup > .dshDesktopSettingsExpandableGroup:has(+ .dshDesktopSettingsHint:last-child) > .dshDesktopSettingsToggleRow:last-child,
-.dshDesktopSettingsGroup > .dshDesktopSettingsExpandableGroup:has(+ .dshDesktopSettingsHint:last-child) > .dshDesktopSettingsExpandedRows:last-child > :last-child {
+.dshDesktopSettingsCard > :is(.dshDesktopSettingsToggleRow, .dshDesktopSettingsMaterialField, .dshDesktopSettingsUpdateRow):last-child,
+.dshDesktopSettingsCard > .dshDesktopSettingsExpandableGroup:last-child > :last-child,
+.dshDesktopSettingsCard > .dshDesktopSettingsExpandableGroup:last-child > .dshDesktopSettingsExpandedRows:last-child > :last-child {
   border-bottom: 0;
-  padding-bottom: 0;
-}
-.dshDesktopSettingsGroup > :is(.dshDesktopSettingsToggleRow, .dshDesktopSettingsMaterialField, .dshDesktopSettingsUpdateRow):last-child,
-.dshDesktopSettingsGroup > .dshDesktopSettingsExpandableGroup:last-child > .dshDesktopSettingsToggleRow:last-child,
-.dshDesktopSettingsGroup > .dshDesktopSettingsExpandableGroup:last-child > .dshDesktopSettingsExpandedRows:last-child > :last-child {
-  border-bottom: 0;
-  padding-bottom: 0;
-  margin-bottom: -8px;
 }
 .dshDesktopSettingsChoice[data-actionable="true"] { cursor: pointer; }
 .dshDesktopSettingsChoice[data-actionable="true"]:hover { background: var(--dsw-alias-interactive-bg-hover); }
@@ -94,6 +119,25 @@ const CSS = `
   box-shadow: 0 0 0 1px var(--dsw-alias-brand-primary);
 }
 .dshDesktopSettingsChoice[aria-disabled="true"]:not([data-selected="true"]) { opacity: .58; }
+/* Inside Desktop settings, choice cards such as the Profiles use the official settings card material
+   (docs/ui-radius.md#settings-cards). A selected card takes the platform fill and the selected border,
+   as the default Agent preset does. */
+.dshDesktopSettings .dshDesktopSettingsChoice {
+  padding: 14px 16px;
+  border: 0.5px solid var(--dsw-alias-settings-card-stroke);
+  border-radius: var(--dsw-radius-xl);
+  background: var(--dsw-alias-settings-card-fill);
+  transition: border-color .16s, background .16s;
+}
+.dshDesktopSettings .dshDesktopSettingsChoice[data-selected="true"] {
+  border-color: var(--dsw-alias-border-selected);
+  box-shadow: none;
+  background: var(--dsw-alias-bg-module-platform);
+}
+.dshDesktopSettings .dshDesktopSettingsChoice:focus-visible {
+  outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
 .dshDesktopSettingsChoiceCopy { display: block; flex: 1; min-width: 0; }
 .dshDesktopSettingsToggleCopy {
   display: flex;
@@ -217,7 +261,7 @@ button.dshDesktopSettingsButton {
   line-height: 22px;
   white-space: nowrap;
 }
-.dshDesktopSettingsGroup > .dshDesktopSettingsButton {
+.dshDesktopSettingsCard > .dshDesktopSettingsButton {
   align-self: flex-start;
   justify-self: start;
 }
@@ -248,6 +292,30 @@ button.dshDesktopSettingsButton {
 .dshDesktopSettingsRowActions .dshDesktopSettingsButton {
   min-width: 0;
   padding: 0 12px;
+}
+.dshDesktopSettingsDataEditorRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0 2px;
+}
+.dshDesktopSettingsDataEditorRow .dshDesktopSettingsInput {
+  flex: 1;
+  min-width: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+.dshDesktopSettingsDataEditorRow .dshDesktopSettingsButton {
+  min-width: 0;
+  padding: 0 12px;
+}
+.dshDesktopSettingsDataFooter {
+  flex-wrap: wrap;
+}
+.dshDesktopSettingsToolActionsEnd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
 }
 .dshDesktopSettingsButton:hover:not(:disabled),
 button.dshDesktopSettingsButton:hover:not(:disabled) {
@@ -338,6 +406,163 @@ button.dshDesktopSettingsButton:disabled {
   font-size: 11px;
   line-height: 1.4;
 }
+.dshDesktopTopbarRestart {
+  position: absolute;
+  top: 11px;
+  right: 12px;
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  pointer-events: auto;
+  -webkit-app-region: no-drag;
+}
+/* macOS: dock inside the expanded sidebar's top strip beside the sidebar toggle
+   (to its left outside fullscreen, to its right in fullscreen), and fall back to
+   shell.overlay right of shell.leading when collapsed or in a closed drawer. */
+html[data-platform='darwin'] .dshDesktopTopbarRestart[data-placement='sidebar'] {
+  position: static;
+  top: auto;
+  right: auto;
+  left: auto;
+  flex: none;
+  order: -1;
+  margin-right: 4px;
+}
+html[data-platform='darwin'][data-fullscreen] .dshDesktopTopbarRestart[data-placement='sidebar'] {
+  order: 1;
+  margin-right: 0;
+  margin-left: 8px;
+}
+html[data-platform='darwin'] .dshDesktopTopbarRestart:not([data-placement='sidebar']) {
+  left: 88px;
+  right: auto;
+}
+html[data-platform='darwin']:not([data-fullscreen]) :is([data-sidebar-collapsed], [data-sidebar-drawer]) .dshDesktopTopbarRestart:not([data-placement='sidebar']) {
+  left: 160px;
+}
+html[data-platform='darwin']:not([data-fullscreen]) :is([data-sidebar-collapsed], [data-sidebar-drawer]):has(> [data-shell-leading]):not(:has(> [data-shell-leading] button:nth-of-type(2))) .dshDesktopTopbarRestart:not([data-placement='sidebar']) {
+  left: 124px;
+}
+html[data-platform='darwin']:not([data-fullscreen]) :has(> [data-shell-overlay]):has([data-desktop-topbar-restart]):is([data-sidebar-collapsed], [data-sidebar-drawer]) {
+  --dsh-frame-leading-clearance: 196px;
+}
+html[data-platform='darwin']:not([data-fullscreen]) :has(> [data-shell-overlay]):has([data-desktop-topbar-restart]):is([data-sidebar-collapsed], [data-sidebar-drawer]):has(> [data-shell-leading]):not(:has(> [data-shell-leading] button:nth-of-type(2))) {
+  --dsh-frame-leading-clearance: 160px;
+}
+html[data-platform='darwin'][data-fullscreen] .dshDesktopTopbarRestart:not([data-placement='sidebar']) {
+  left: 48px;
+}
+html[data-platform='darwin'][data-fullscreen] :is([data-sidebar-collapsed], [data-sidebar-drawer]) .dshDesktopTopbarRestart:not([data-placement='sidebar']) {
+  left: 84px;
+}
+html[data-platform='darwin'][data-fullscreen] :is([data-sidebar-collapsed], [data-sidebar-drawer]):has(> [data-shell-leading]):not(:has(> [data-shell-leading] button:nth-of-type(2))) .dshDesktopTopbarRestart:not([data-placement='sidebar']) {
+  left: 48px;
+}
+html[data-platform='darwin'][data-fullscreen] :has(> [data-shell-overlay]):has([data-desktop-topbar-restart]):is([data-sidebar-collapsed], [data-sidebar-drawer]) {
+  --dsh-frame-leading-clearance: 120px;
+}
+html[data-platform='darwin'][data-fullscreen] :has(> [data-shell-overlay]):has([data-desktop-topbar-restart]):is([data-sidebar-collapsed], [data-sidebar-drawer]):has(> [data-shell-leading]):not(:has(> [data-shell-leading] button:nth-of-type(2))) {
+  --dsh-frame-leading-clearance: 84px;
+}
+html[data-windows-titlebar] .dshDesktopTopbarRestart {
+  top: 0;
+  left: auto;
+  right: clamp(12px, calc(100% - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100% - 138px)) + 8px), 240px);
+  height: var(--dsh-windows-titlebar-height, 40px);
+}
+html[data-windows-titlebar][data-fullscreen] .dshDesktopTopbarRestart {
+  right: 12px;
+}
+.dshDesktopTopbarRestartButton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--dsw-radius-sm, 6px);
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  -webkit-app-region: no-drag;
+}
+.dshDesktopTopbarRestartButton:hover:not(:disabled),
+.dshDesktopTopbarRestartButton[aria-expanded="true"] {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+.dshDesktopTopbarRestartButton:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary));
+  outline-offset: -2px;
+}
+html[data-input-modality='pointer'] .dshDesktopTopbarRestartButton:focus-visible {
+  outline-color: transparent;
+}
+.dshDesktopTopbarRestartButton:disabled {
+  cursor: default;
+  opacity: .45;
+}
+.dshDesktopTopbarRestartButton[data-busy] svg {
+  animation: dshDesktopTopbarSpin 1s linear infinite;
+}
+[role="menu"].dshDesktopTopbarRestartMenu {
+  --dsh-menu-window-top: 12px;
+}
+@keyframes dshDesktopTopbarSpin {
+  to { transform: rotate(360deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .dshDesktopTopbarRestartButton[data-busy] svg { animation: none; }
+}
+/* On Linux (no macOS top-left strip or dedicated Windows caption row), reserve room at
+   the top-right of whichever surface reaches the window's right edge so the topbar
+   restart button never overlaps ConversationHeader, SidebarRight, or Plugins controls. */
+html[data-platform='linux'] :has(> [data-shell-overlay] [data-desktop-topbar-restart]):not(:has([data-sidebar-right-session]:not([hidden]) [data-sidebar-right-open])) header:has([data-conversation-header-leading]) {
+  padding-right: 64px;
+}
+html[data-platform='linux'] :has(> [data-shell-overlay] [data-desktop-topbar-restart]):not(:has([data-sidebar-right-session]:not([hidden]) [data-sidebar-right-open])) header:has([data-conversation-header-leading]):has([data-conversation-header-corner]:empty) {
+  padding-right: 48px;
+}
+html[data-platform='linux'] :has(> [data-shell-overlay] [data-desktop-topbar-restart]):not([data-rightbar-fullscreen]) [data-sidebar-right-session]:not([hidden]) [data-sidebar-right-open] [data-dockkit-strip]:has([data-sidebar-right-toggle]) {
+  padding-right: 48px;
+}
+html[data-platform='linux'] :has(> [data-shell-overlay] [data-desktop-topbar-restart]) [data-plugin-bar] {
+  padding-right: max(var(--plugin-page-inset, 48px), 48px);
+}
+.dshDesktopSettingsIconChoices { display: flex; flex: 0 0 auto; gap: 8px; }
+.dshDesktopSettingsIconChoice,
+button.dshDesktopSettingsIconChoice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  box-sizing: border-box;
+  width: 72px;
+  padding: 8px 6px 6px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-secondary);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+}
+.dshDesktopSettingsIconChoice :is(picture, img) { display: block; }
+.dshDesktopSettingsIconChoice img { width: 40px; height: 40px; }
+.dshDesktopSettingsIconChoice:hover:not(:disabled) { background: var(--dsw-alias-interactive-bg-hover); }
+.dshDesktopSettingsIconChoice:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 2px;
+}
+.dshDesktopSettingsIconChoice[aria-checked="true"] {
+  border-color: var(--dsw-alias-brand-primary);
+  box-shadow: 0 0 0 1px var(--dsw-alias-brand-primary);
+  color: var(--dsw-alias-label-primary);
+}
+.dshDesktopSettingsIconChoice:disabled { cursor: not-allowed; }
+.dshDesktopSettingsIconChoice:disabled:not([aria-checked="true"]) { opacity: .58; }
 .dshDesktopSettingsMaterialCopy { min-width: 0; }
 .dshDesktopSettingsSelect,
 button.dshDesktopSettingsSelect {
@@ -557,7 +782,8 @@ button.dshDesktopSettingsSelect:disabled {
   .dshDesktopSettingsChoice,
   .dshDesktopSettingsUpdateRow,
   .dshDesktopSettingsToggleRow { align-items: flex-start; }
-  .dshDesktopSettingsForm { align-items: stretch; flex-direction: column; }
+  .dshDesktopSettingsForm,
+  .dshDesktopSettingsDataEditorRow { align-items: stretch; flex-direction: column; }
 }
 /* Chromium's Windows and Linux <select> popup takes its fill from the control's
    own background-color and its text from the inherited color. Upstream's

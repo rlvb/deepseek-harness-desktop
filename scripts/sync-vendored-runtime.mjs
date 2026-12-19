@@ -10,6 +10,7 @@ import {
   writeFileSync,
 } from 'node:fs'
 import { basename, join, relative, resolve } from 'node:path'
+import { retiredRuntimePaths } from './retired-runtime-versions.mjs'
 
 const root = resolve(import.meta.dirname, '..')
 const upstreamPath = join(root, 'upstream.json')
@@ -81,7 +82,9 @@ function packageName(filename) {
 function expectedResolution(entry) {
   const source = `file:${vendorRelative}/${entry.filename}`
   const unscoped = entry.name.slice('@deepseek-ai/'.length)
-  const patchRelative = `patches/${unscoped}@${version}.patch`
+  const patchRelative = unscoped === 'dsh-experimental-speech-to-text-sensevoice'
+    ? 'patches/sensevoice-win-arm64.patch'
+    : `patches/${unscoped}@${version}.patch`
   return existsSync(join(root, patchRelative))
     ? `patch:${entry.name}@${source.replace(':', '%3A')}#./${patchRelative}`
     : source
@@ -215,6 +218,9 @@ function checkVendor() {
       }
     }
   }
+  const retired = retiredRuntimePaths(channelVersions, readdirSync(join(root, 'vendor', 'dsh-runtime')),
+    readdirSync(join(root, 'patches')))
+  if (retired.length > 0) fail(`no upstream.json channel uses ${retired.join(', ')}; delete them`)
   process.stdout.write(
     `sync-vendored-runtime: ${channel} ${String(manifest.packages.length)} packages from ${manifest.commit.slice(0, 10)} are verified\n`,
   )

@@ -1,16 +1,16 @@
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
 import { zipSync } from 'fflate'
-import { expect, it } from 'vitest'
+import { expect, it, vi } from 'vitest'
 import {
   downloadPrimaryRuntimeAsset, machOArchitectures, parsePrimaryRuntimeLock, prepareOfficeSkillAssets, primaryRuntimePayloadDigest,
-  readPrimaryRuntimeLock, smokePrimaryRuntime, unpackPrimaryRuntimeWheel, type PrimaryRuntimeLock,
+  readPrimaryRuntimeLock, withWindowsArm64Runtime, smokePrimaryRuntime, unpackPrimaryRuntimeWheel, type PrimaryRuntimeLock,
 } from '../scripts/primary-runtime.ts'
 
 type Mutable<T> = { -readonly [K in keyof T]: Mutable<T[K]> }
-const lock = readPrimaryRuntimeLock()
+const lock = readPrimaryRuntimeLock(undefined, 'win-arm64')
 const mutableLock = (): Mutable<PrimaryRuntimeLock> => structuredClone(lock) as Mutable<PrimaryRuntimeLock>
 
 const libraryWheel = Buffer.from('UEsDBAoAAAAAAASeLl0sYMPjDAAAAAwAAAAJAAAAc2FtcGxlLnB5c2FtcGxlID0gNDIKUEsBAh4DCgAAAAAABJ4uXSxgw+MMAAAADAAAAAkAAAAAAAAAAQAAAKSBAAAAAHNhbXBsZS5weVBLBQYAAAAAAQABADcAAAAzAAAAAAA=', 'base64')
@@ -18,7 +18,7 @@ const relocatedWheel = Buffer.from('UEsDBAoAAAAAAASeLl3x0Nj9FAAAABQAAAAeAAAAc2Ft
 const externalLibraryWheel = Buffer.from('UEsDBBQAAAAAAAAAIVyBOE8OHAAAABwAAAAhAAAAc2FtcGxlLTEuMC5kYXRhL3B1cmVsaWIvc2FtcGxlLnB5cmVxdWlyZXMgbGlicmFyeSByZWxvY2F0aW9uClBLAQIUAxQAAAAAAAAAIVyBOE8OHAAAABwAAAAhAAAAAAAAAAAAAACAAQAAAABzYW1wbGUtMS4wLmRhdGEvcHVyZWxpYi9zYW1wbGUucHlQSwUGAAAAAAEAAQBPAAAAWwAAAAAA', 'base64')
 
 it('pins the Darwin, Windows and Linux targets Next packages and the distributions the Office smoke imports', () => {
-  for (const target of ['mac-arm64', 'mac-x64', 'win-x64', 'linux-x64', 'linux-arm64'] as const) expect(lock.targets[target].wheels.length).toBeGreaterThan(0)
+  for (const target of ['mac-arm64', 'mac-x64', 'win-x64', 'win-arm64', 'linux-x64', 'linux-arm64'] as const) expect(lock.targets[target]?.wheels.length).toBeGreaterThan(0)
   for (const name of ['numpy', 'pandas', 'python-docx', 'python-pptx', 'openpyxl', 'Pillow', 'lxml', 'XlsxWriter']) expect(lock.pythonPackages).toHaveProperty(name)
 })
 
@@ -104,6 +104,50 @@ it('extracts a hash-verified cached library without a Python installer or networ
   } finally {
     await rm(root, { recursive: true, force: true })
   }
+})
+
+it('retries a terminated response body and caches only the complete verified download', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'desktop-download-'))
+  const bytes = Buffer.from('complete archive')
+  const hash = createHash('sha256').update(bytes).digest('hex')
+  const closed = new TypeError('terminated', { cause: Object.assign(new Error('other side closed'), { code: 'UND_ERR_SOCKET' }) })
+  const request = vi.fn().mockResolvedValueOnce(new Response(new ReadableStream({
+    start(controller) { controller.enqueue(new Uint8Array([1, 2])); controller.error(closed) },
+  }))).mockImplementation(async () => {
+    expect(await readdir(root)).toEqual([])
+    return new Response(bytes)
+  })
+  vi.stubGlobal('fetch', request)
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    const archive = await downloadPrimaryRuntimeAsset('https://example.invalid/node.tar.gz', hash, root)
+    expect(await readFile(archive, 'utf8')).toBe('complete archive')
+    expect(await downloadPrimaryRuntimeAsset('https://example.invalid/node.tar.gz', hash, root)).toBe(archive)
+    expect(request).toHaveBeenCalledTimes(2)
+    expect(await readdir(root)).toEqual([hash])
+  } finally { vi.unstubAllGlobals(); vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }) }
+})
+
+it.each([
+  ['missing', 1, 'HTTP 404'], ['unavailable', 3, 'HTTP 503'],
+  ['socket', 3, 'UND_ERR_SOCKET'], ['checksum', 1, 'checksum mismatch'],
+] as const)('reports a %s download failure without caching partial or invalid bytes', async (kind, attempts, message) => {
+  const root = await mkdtemp(join(tmpdir(), 'desktop-download-failure-'))
+  const url = 'https://example.invalid/python.tar.gz'
+  const request = vi.fn(async () => {
+    if (kind === 'socket') throw new TypeError('fetch failed', { cause: { code: 'UND_ERR_SOCKET' } })
+    return new Response('invalid', { status: kind === 'missing' ? 404 : kind === 'unavailable' ? 503 : 200 })
+  })
+  vi.stubGlobal('fetch', request)
+  vi.spyOn(console, 'warn').mockImplementation(() => {})
+  try {
+    const result = downloadPrimaryRuntimeAsset(url, '0'.repeat(64), root)
+    await expect(result).rejects.toThrow(message)
+    await expect(result).rejects.toThrow(url)
+    if (kind !== 'checksum') await expect(result).rejects.toThrow(`after ${attempts} attempt(s)`)
+    expect(request).toHaveBeenCalledTimes(attempts)
+    expect(await readdir(root)).toEqual([])
+  } finally { vi.unstubAllGlobals(); vi.restoreAllMocks(); await rm(root, { recursive: true, force: true }) }
 })
 
 it('fully extracts a large deflate-compressed wheel entry', async () => {
@@ -197,5 +241,41 @@ it('reads the CPU of thin Mach-O files and every slice of a fat archive', async 
     expect(machOArchitectures(join(root, 'fat'))).toEqual(['x64', 'arm64'])
     expect(machOArchitectures(join(root, 'script.py'))).toEqual([])
     expect(machOArchitectures(join(root, 'short'))).toEqual([])
+  } finally { await rm(root, { recursive: true, force: true }) }
+})
+
+it('rejects missing Windows ARM64 pins and an extension from another interpreter release', () => {
+  const upstream = mutableLock()
+  const extension = { ...upstream, artifact: upstream.targets['win-arm64'] }
+  Reflect.deleteProperty(upstream.targets, 'win-arm64')
+  expect(() => primaryRuntimePayloadDigest('win-arm64', parsePrimaryRuntimeLock(upstream), '11.7.0')).toThrow('missing target win-arm64')
+  expect(withWindowsArm64Runtime(upstream, extension).targets['win-arm64']?.nodeArchive).toBe('win-arm64.zip')
+  expect(() => withWindowsArm64Runtime(upstream, { ...extension, artifact: undefined })).toThrow('malformed target win-arm64')
+  expect(() => withWindowsArm64Runtime(upstream, { ...extension, nodeVersion: '99.0.0' })).toThrow('nodeVersion differs')
+  expect(() => withWindowsArm64Runtime(upstream, { ...extension, pythonPackages: { numpy: '0.0.0' } })).toThrow('numpy differs')
+  expect(() => withWindowsArm64Runtime(upstream, { ...extension, artifact: { ...extension.artifact, pythonSha256: 'bad' } })).toThrow('malformed target win-arm64')
+})
+
+// Refreshing another platform must not require updating Windows ARM64's supplemental pins.
+it('loads Windows ARM64 pins only when that target is requested', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'desktop-target-lock-'))
+  try {
+    const upstream = mutableLock()
+    Reflect.deleteProperty(upstream.targets, 'win-arm64')
+    upstream.nodeVersion = '99.0.0'
+    const path = join(root, 'lock.json')
+    await writeFile(path, JSON.stringify(upstream))
+    for (const target of ['mac-arm64', 'mac-x64', 'win-x64', 'linux-arm64', 'linux-x64'] as const) {
+      const selected = readPrimaryRuntimeLock(path, target)
+      expect(selected.nodeVersion).toBe('99.0.0')
+      expect(selected.targets['win-arm64']).toBeUndefined()
+      expect(primaryRuntimePayloadDigest(target, selected, '11.7.0')).toMatch(/^[a-f0-9]{64}$/u)
+    }
+    expect(readPrimaryRuntimeLock(path).nodeVersion).toBe('99.0.0')
+    expect(() => readPrimaryRuntimeLock(path, 'win-arm64')).toThrow('nodeVersion differs')
+    // Upstream's own ARM64 pins, once supplied, do not depend on the Desktop extension.
+    upstream.targets['win-arm64'] = mutableLock().targets['win-arm64']!
+    await writeFile(path, JSON.stringify(upstream))
+    expect(readPrimaryRuntimeLock(path, 'win-arm64').nodeVersion).toBe('99.0.0')
   } finally { await rm(root, { recursive: true, force: true }) }
 })

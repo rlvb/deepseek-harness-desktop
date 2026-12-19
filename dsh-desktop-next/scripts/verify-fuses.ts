@@ -6,10 +6,11 @@ import { fileURLToPath } from 'node:url'
 import { verifyElectronExecutableFuses } from '../../dsh-plugin-desktop/scripts/verify-electron-fuses.ts'
 import { withoutMacReleaseSecrets } from '../../dsh-plugin-desktop/scripts/release-preflight.ts'
 import { withoutWindowsSigningSecrets } from '../../dsh-plugin-desktop/scripts/package-win.ts'
-import { archivedPayload, nextPackagingTarget, PAYLOAD_DIR, universalMergeRewrite, verifyNextRuntime, verifyUpdaterManifestShim } from './packaged-payload.ts'
+import { archivedPayload, nextPackagingTarget, PAYLOAD_DIR, preparedPackagingTarget, universalMergeRewrite, verifyNextRuntime, verifyUpdaterManifestShim } from './packaged-payload.ts'
 import { expectedNextVersion, verifyNextRuntimeTree } from './prepare-runtime.ts'
 import { verifiedPackagedResources } from './verify-packaged.ts'
 import { packagingStep } from './packaging-step.ts'
+import { windowsUnpackedDirectory } from '../../dsh-plugin-desktop/scripts/windows-architecture.ts'
 
 const desktopRoot = fileURLToPath(new URL('..', import.meta.url))
 
@@ -53,9 +54,12 @@ function runPackagedNode(path: string, args: readonly string[], timeout: number,
 
 async function verifyFinalArtifacts(result: { outDir: string }): Promise<string[]> {
   const paths = ['mac/DSH NEXT.app/Contents/MacOS/DSH NEXT', 'mac-arm64/DSH NEXT.app/Contents/MacOS/DSH NEXT',
-    'mac-universal/DSH NEXT.app/Contents/MacOS/DSH NEXT', 'win-unpacked/DSH NEXT.exe', 'linux-unpacked/dsh-desktop-next',
+    'mac-universal/DSH NEXT.app/Contents/MacOS/DSH NEXT', `${windowsUnpackedDirectory()}/DSH NEXT.exe`, 'linux-unpacked/dsh-desktop-next',
     'linux-arm64-unpacked/dsh-desktop-next']
-  const executables = paths.map(path => join(result.outDir, path)).filter(existsSync)
+  // A macOS release packages one CPU after another into the same output directory, and each run verifies the
+  // application it packaged, which afterPack has checked: macOS packages always pass through afterPack.
+  const executables = paths.map(path => join(result.outDir, path))
+    .filter(path => existsSync(path) && (!path.includes('.app/') || verifiedPackagedResources.has(resolve(dirname(path), '../Resources'))))
   if (!executables.length) throw new Error('No packaged Next executable to verify')
   const expectedVersion = expectedNextVersion(desktopRoot)
   for (const path of executables) {
@@ -67,7 +71,8 @@ async function verifyFinalArtifacts(result: { outDir: string }): Promise<string[
     // electron-builder signs unpacked Mach-O files and nested bundles on macOS after afterPack
     // cross-checked the archive, so macOS re-checks the archive with code-signing tolerance.
     // On Windows/Linux, resources are not mutated after afterPack, so skip re-hashing when afterPack already verified them.
-    const target = nextPackagingTarget(darwin ? 'darwin' : path.endsWith('.exe') ? 'win32' : 'linux')
+    // A macOS package carries the CPUs of the payload prepared for it.
+    const target = darwin ? preparedPackagingTarget(desktopRoot) : nextPackagingTarget(path.endsWith('.exe') ? 'win32' : 'linux')
     const alreadyVerifiedByAfterPack = verifiedPackagedResources.has(resolve(resources))
     if (darwin || !alreadyVerifiedByAfterPack) {
       const merge = universalMergeRewrite(join(desktopRoot, ...PAYLOAD_DIR.split('/')))
@@ -83,6 +88,8 @@ async function verifyFinalArtifacts(result: { outDir: string }): Promise<string[
       const runtimes = verifyNextRuntimeTree(join(resources, 'runtime'), target.platform, expectedVersion)
       if (runtimes.length > 0) console.log(`Verified the bundled primary runtimes: ${runtimes.map(runtime => runtime.arch).join(', ')}`)
     }
+    // These smokes start the same freshly signed executable at once. On Apple Silicon an x64 package runs under
+    // Rosetta, which translates it on that first launch, so none of them may allow less than two minutes.
     await Promise.all([
       // Electron's Node mode reads the archive like a directory, as the Host and CLI will.
       runPackagedNode(path, ['--input-type=module', '-e', `
@@ -94,7 +101,7 @@ async function verifyFinalArtifacts(result: { outDir: string }): Promise<string[
         await import(pathToFileURL(root + '/lib/profiles.js'));
         await import(pathToFileURL(root + '/lib/desktop-runtime.js'));
         require.resolve('@deepseek-ai/dsh-web-frontend/dist/index.html');
-      `, root], 30_000, 'Packaged Next runtime failed'),
+      `, root], 120_000, 'Packaged Next runtime failed'),
       // The native computer-use driver opens its library with the system loader; the Host's resolver must answer with the unpacked copy.
       runPackagedNode(path, [join(desktopRoot, 'scripts', 'packaged-driver-smoke.mjs'), root], 120_000, 'Packaged computer-use driver smoke failed'),
       // The badge skill announces its asset directory to the model; the Host's resolver must make it physical.
